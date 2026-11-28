@@ -814,6 +814,22 @@ export async function getAppointmentsInRange(
   return data.appointments ?? [];
 }
 
+// GET appointments.php?year=YYYY (#135): which months of that year have appointments, and the
+// first and last year with any appointment (null when there are none). For the calendar's
+// Month/Year dropdowns (#136).
+export type AppointmentMonths = {
+  year: number;
+  months: number[];
+  first_year: number | null;
+  last_year: number | null;
+};
+
+export async function getAppointmentMonths(
+  year: number,
+): Promise<AppointmentMonths> {
+  return settingsRequest<AppointmentMonths>(`appointments.php?year=${year}`);
+}
+
 // POST appointments.php (form fields)
 // 201 { appointment: {...} }          -> saved, returns the new row
 // 400 { errors: { field: message } }  -> show each message under its box
