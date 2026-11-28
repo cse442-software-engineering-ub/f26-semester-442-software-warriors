@@ -189,8 +189,9 @@ const SettingsPage = () => {
     const { name, value } = event.target;
     if (name !== "name" && name !== "phone" && name !== "email") return;
     if (name === "email") {
-      setEmailLimitExceeded(value.length > 254);
-      setProfile((current) => ({ ...current, email: value.slice(0, 254) }));
+      // users.email is varchar(150), the same limit as account.php
+      setEmailLimitExceeded(value.length > 150);
+      setProfile((current) => ({ ...current, email: value.slice(0, 150) }));
     } else {
       setProfile((current) => ({
         ...current,

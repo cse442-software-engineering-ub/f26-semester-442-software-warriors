@@ -33,7 +33,7 @@ if ($name === '') {
   $errors['name'] = 'Name can be at most 100 characters.';
 }
 
-if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255) {
+if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 150) { // users.email is varchar(150)
   $errors['email'] = 'A valid email is required.';
 }
 

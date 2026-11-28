@@ -161,8 +161,8 @@ if($method === 'POST') {
     if($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)){
         accountFail(400, 'A valid email is required.');
     }
-    if(strlen($email) > 255){
-        accountFail(400, 'Email can be at most 255 characters.');
+    if(strlen($email) > 150){ // users.email is varchar(150)
+        accountFail(400, 'Email can be at most 150 characters.');
     }
     //A phone saved before the 10-digit rule can stay as it is, so the user can still change
     //their name or email. A new phone must be 10 digits.
