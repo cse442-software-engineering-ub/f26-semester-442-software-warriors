@@ -127,7 +127,24 @@ function rangeFromUrl(): ?array {
     return [$dates['from']->format('Y-m-d'), $dates['to']->format('Y-m-d')];
 }
 
+// The ?year=YYYY the calendar's Month/Year dropdowns send (#135), or null when it is missing.
+// Stops with 400 when it is not a 4-digit year from 2000 to 2100, or comes with from/to.
+function yearFromUrl(): ?int {
+    if (!isset($_GET['year'])) {
+        return null;
+    }
+    if (isset($_GET['from']) || isset($_GET['to'])) {
+        fail(400, ['error' => 'Use either year or from and to, not both.']);
+    }
+    $value = $_GET['year'];
+    if (!is_string($value) || !preg_match('/^\d{4}$/D', $value) || (int)$value < 2000 || (int)$value > 2100) {
+        fail(400, ['error' => 'year must be a year like 2027.']);
+    }
+    return (int)$value;
+}
+
 // Checked before any SQL, so a bad date never reaches the database
+$year = $method === 'GET' ? yearFromUrl() : null;
 $range = $method === 'GET' ? rangeFromUrl() : null;
 
 try {
@@ -154,6 +171,35 @@ try {
         if ($permissionRow && $permissionRow['can_edit_appointments'] !== null && !(bool)$permissionRow['can_edit_appointments']) {
             fail(403, ['success' => false, 'error' => 'You do not have permission to edit appointments.']);
         }
+    }
+
+    // ---------- GET with ?year=: which months of that year have appointments (#135) ----------
+    // For the calendar's Month/Year dropdowns: a dot on each month in "months", and the
+    // Year list reaches from first_year to last_year (both null when there are no appointments).
+    if ($method === 'GET' && $year !== null) {
+        $stmt = $pdo->prepare(
+            'SELECT DISTINCT MONTH(appointment_date) AS month FROM appointments
+             WHERE uid = ? AND appointment_date >= ? AND appointment_date < ? + INTERVAL 1 YEAR
+             ORDER BY month ASC'
+        );
+        $start = sprintf('%04d-01-01', $year);
+        $stmt->execute([$uid, $start, $start]);
+        $months = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+
+        $stmt = $pdo->prepare(
+            'SELECT YEAR(MIN(appointment_date)) AS first_year, YEAR(MAX(appointment_date)) AS last_year
+             FROM appointments WHERE uid = ?'
+        );
+        $stmt->execute([$uid]);
+        $years = $stmt->fetch();
+
+        echo json_encode([
+            'year' => $year,
+            'months' => $months,
+            'first_year' => $years['first_year'] === null ? null : (int)$years['first_year'],
+            'last_year' => $years['last_year'] === null ? null : (int)$years['last_year'],
+        ]);
+        exit;
     }
 
     // ---------- GET with ?from=&to=: every appointment on those days, past or upcoming (#132) ----------
