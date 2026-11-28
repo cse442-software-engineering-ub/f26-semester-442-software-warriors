@@ -40,7 +40,7 @@ It is the CSE 442 (Software Engineering, Fall 2026) project of team **442 Warrio
 | Dashboard | `/#/dashboard` | Latest reading with its American Heart Association category, today's medications and the next appointment. Add a reading from here |
 | Health Journal | `/#/journal` | All readings with averages, plus a BP trend chart for 7, 30 or 90 days. Edit or delete readings, or share one with your caregiver by email |
 | Medications | `/#/medications` | Add, edit and remove medications, and mark doses as taken |
-| Appointments | `/#/appointments` | Upcoming and past appointments with notes. Includes a weekly calendar where days with appointments have a dot and you can click a day to see only that day |
+| Appointments | `/#/appointments` | Upcoming and past appointments. Includes a weekly calendar where days with appointments have a dot and you can click a day to see only that day. Month and Year dropdowns jump straight to any month, and months with appointments have a dot |
 | Caregivers | `/#/caregivers` | Invite a caregiver by email, see who is linked and remove them |
 | Settings | `/#/settings` | Account details, notification frequency (daily or twice a day), and deleting the account |
 
@@ -171,14 +171,14 @@ $method = $_SERVER['REQUEST_METHOD'];
 | `send_reading.php` | POST | Email one reading to the linked caregiver |
 | `medications.php` | GET, POST, PUT, DELETE | Medications |
 | `medication_taken.php` | POST | Mark a dose as taken |
-| `appointments.php` | GET, POST, PUT, DELETE | Appointments, including their notes. A plain GET returns `appointments` (upcoming) and `past_appointments`. `GET ?from=YYYY-MM-DD&to=YYYY-MM-DD` returns every appointment in that range, up to 42 days, for the calendar (#132). `PUT ?aid=N` with only `notes` saves the note |
+| `appointments.php` | GET, POST, PUT, DELETE | Appointments. A plain GET returns `appointments` (upcoming) and `past_appointments`. `GET ?from=YYYY-MM-DD&to=YYYY-MM-DD` returns every appointment in that range, up to 42 days, for the calendar (#132). `GET ?year=YYYY` returns the months of that year with appointments and the first and last year with any, for the Month/Year dropdowns (#135) |
 | `caregivers.php` | GET, POST, PUT, DELETE | List, invite and remove caregivers |
 | `caregiver_invite.php` | GET | The link in the invite email. Accepts the invite and sends you to the frontend |
 | `view_mode.php` | POST `{"viewMode":"personal"\|"caregiver"}` | Switch a caregiver between their own data and the patient's |
 | `notifications.php` | GET, POST | Notification frequency settings |
 | `send_notifications.php` | cron only | Sends the reminder emails (see `api/cron_setup.md`). It refuses to run when opened in a browser |
 | `landing.php` | GET | Data for the landing page |
-| `update_permissions.php` | — | Placeholder, not implemented yet |
+| `update_permissions.php` | POST (JSON) | A caregiver sets what their patient may edit: `can_edit_medications`, `can_edit_appointments`, `can_view_medication_history` |
 
 ### Config files (never commit these)
 
@@ -218,6 +218,7 @@ The team database on the UB server is `cse442_2026_fall_team_ab_db`. You manage 
 | `medications` | Name, dose, schedule and whether it is "as needed", per user |
 | `medication_doses` | Each dose that was taken |
 | `appointments` | Doctor, date and time (`appointment_date`), location, address and notes, per user |
+| `patient_permissions` | What each patient may edit, set by their caregiver |
 | `caregivers` | Patient ↔ caregiver links |
 | `caregiver_invitations` | Pending invites sent by email |
 | `notification_preferences` | How often each user gets reminders |
