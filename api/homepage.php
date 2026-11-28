@@ -8,6 +8,9 @@ require __DIR__ . '/view_context.php';
 
 header('Content-Type: application/json');
 $uid = requireAuth();
+// Same timezone as medications.php and medication_taken.php, so "today" (and the taken-today
+// window below) doesn't switch to tomorrow at 7 PM when the server runs on UTC
+date_default_timezone_set('America/New_York');
 $today = new DateTime('today');
 $date = date("l");
 
