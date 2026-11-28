@@ -285,7 +285,33 @@
 }
 .appointments-calendar-arrows {
   display: flex;
+  flex-shrink: 0;
   gap: 4px;
+}
+/* #136: Month and Year dropdowns in place of the month title */
+.appointments-calendar-pickers {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+.appointments-calendar-select {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 2px solid #b8c4d6;
+  border-radius: 8px;
+  background: #fff;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.appointments-calendar-select:hover {
+  border-color: var(--app-blue);
+}
+.appointments-calendar-select:focus-visible {
+  outline: 3px solid #aec9f2;
+  outline-offset: 1px;
 }
 .appointments-calendar-arrows button {
   display: grid;
