@@ -763,3 +763,54 @@
     font-size: clamp(12px, 3.5vw, 14px);
   }
 }
+
+/* #F: overlap warning in the New/Edit Appointment popup */
+.appointments-modal-warning {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 14px;
+}
+.appointments-modal-warning p {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+.appointments-modal-warning ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.appointments-modal-warning li + li {
+  margin-top: 2px;
+}
+.appointments-modal-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.appointments-modal-warning .appointments-modal-submit {
+  min-height: 44px;
+  border-color: var(--app-blue);
+  font-size: 16px;
+}
+.appointments-modal-change {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 2px solid #78350f;
+  border-radius: 8px;
+  background: transparent;
+  color: #78350f;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.appointments-modal-change:focus-visible,
+.appointments-modal-warning .appointments-modal-submit:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
