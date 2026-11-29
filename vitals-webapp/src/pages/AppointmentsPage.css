@@ -273,9 +273,10 @@
 }
 .appointments-calendar-header {
   display: flex;
+  flex-wrap: wrap; /* on very narrow phones the arrows move under the dropdowns */
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 .appointments-calendar-header h2 {
   margin: 0;
@@ -286,23 +287,24 @@
 .appointments-calendar-arrows {
   display: flex;
   flex-shrink: 0;
+  margin-left: auto;
   gap: 4px;
 }
 /* #136: Month and Year dropdowns in place of the month title */
 .appointments-calendar-pickers {
   display: flex;
-  min-width: 0;
-  gap: 6px;
+  gap: 4px;
 }
+/* Never squeeze a dropdown: "November" and "2026" must always be readable */
 .appointments-calendar-select {
-  min-width: 0;
-  padding: 6px 8px;
+  flex-shrink: 0;
+  padding: 6px 2px 6px 6px;
   border: 2px solid #b8c4d6;
   border-radius: 8px;
   background: #fff;
   color: #1a1a1a;
   font: inherit;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   cursor: pointer;
 }
