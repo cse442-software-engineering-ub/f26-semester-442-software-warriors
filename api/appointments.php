@@ -97,6 +97,47 @@ function findMine(PDO $pdo, int $aid, int $uid): ?array {
     return $row;
 }
 
+// Other appointments of the same person near $when (less than 60 minutes before or after).
+// Returns [is it an exact duplicate?, the nearby appointments, soonest first].
+// Exact duplicate = same doctor (no case, no outer spaces) at exactly the same date and time.
+// $exceptAid leaves out the appointment being edited, so it never clashes with itself.
+function findConflicts(PDO $pdo, int $uid, string $when, string $doctor, int $exceptAid = 0): array {
+    $stmt = $pdo->prepare(
+        'SELECT aid, doctors_name, appointment_date, location FROM appointments
+         WHERE uid = ? AND aid <> ?
+           AND appointment_date > ? - INTERVAL 60 MINUTE
+           AND appointment_date < ? + INTERVAL 60 MINUTE
+         ORDER BY appointment_date ASC, aid ASC'
+    );
+    $stmt->execute([$uid, $exceptAid, $when, $when]);
+    $nearby = $stmt->fetchAll();
+
+    $sameDoctor = mb_strtolower(trim($doctor));
+    $isDuplicate = false;
+    foreach ($nearby as &$row) {
+        $row['aid'] = (int)$row['aid'];
+        if ($row['appointment_date'] === $when && mb_strtolower(trim($row['doctors_name'])) === $sameDoctor) {
+            $isDuplicate = true;
+        }
+    }
+    unset($row);
+    return [$isDuplicate, $nearby];
+}
+
+// Stops with 409 when the appointment would clash (#B):
+//   exact duplicate -> always refused
+//   overlap         -> refused unless the user confirmed it (confirm_overlap=1, "Add Anyway")
+function stopOnConflict(PDO $pdo, int $uid, array $values, array $input, int $exceptAid = 0): void {
+    [$isDuplicate, $nearby] = findConflicts($pdo, $uid, $values['when'], $values['doctor'], $exceptAid);
+    if ($isDuplicate) {
+        fail(409, ['error' => 'You already have this appointment.']);
+    }
+    $confirmed = ($input['confirm_overlap'] ?? '') === '1';
+    if ($nearby && !$confirmed) {
+        fail(409, ['error' => 'This time is close to another appointment.', 'conflicts' => $nearby]);
+    }
+}
+
 // The ?aid=N in the URL, used by PUT and DELETE. Stops with 400 when it is missing or not a number.
 function aidFromUrl(): int {
     $aid = (string)($_GET['aid'] ?? '');
@@ -258,6 +299,7 @@ try {
         if ($errors) {
             fail(400, ['errors' => $errors]);
         }
+        stopOnConflict($pdo, $uid, $values, $_POST);
 
         $stmt = $pdo->prepare(
             'INSERT INTO appointments (uid, doctors_name, appointment_date, location, address)
@@ -275,7 +317,8 @@ try {
     // so the body is read and parsed by hand.
     if ($method === 'PUT') {
         $aid = aidFromUrl();
-        if (!findMine($pdo, $aid, $uid)) {
+        $current = findMine($pdo, $aid, $uid);
+        if (!$current) {
             // Not found OR someone else's: same answer as DELETE, so nobody can probe other users' ids
             fail(404, ['error' => 'Appointment not found.']);
         }
@@ -284,6 +327,11 @@ try {
         [$values, $errors] = checkAppointment($input, $pdo);
         if ($errors) {
             fail(400, ['errors' => $errors]);
+        }
+        // Only check again when the date or time changes (a new location shouldn't nag about an
+        // overlap the user already accepted), and never against the appointment itself
+        if ($values['when'] !== $current['appointment_date']) {
+            stopOnConflict($pdo, $uid, $values, $input, $aid);
         }
 
         $stmt = $pdo->prepare(
