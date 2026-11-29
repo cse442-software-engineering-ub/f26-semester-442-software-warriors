@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, SubmitEvent } from "react";
 import { addAppointment, updateAppointment } from "../api";
-import type { AppointmentInput, AppointmentRecord } from "../api";
-import { formatTimeForInput, parseAppointmentDate } from "../appointmentDates";
+import type {
+  AppointmentConflict,
+  AppointmentInput,
+  AppointmentRecord,
+} from "../api";
+import {
+  formatClock,
+  formatTimeForInput,
+  parseAppointmentDate,
+} from "../appointmentDates";
 
 // The blue appointment popup from Figma, used two ways:
 //   no `appointment` prop -> "New Appointment", empty boxes, POST    (#73)
@@ -10,6 +18,9 @@ import { formatTimeForInput, parseAppointmentDate } from "../appointmentDates";
 // The browser only checks that the required boxes are filled in. The real rules
 // (a real date, in the future, a valid time, lengths) live in appointments.php,
 // and its messages are shown under the matching box.
+// #F: when the time is close to another appointment, the server answers 409 with the clashes.
+// The popup stays open with a warning and "Change Time" / "Add Anyway" ("Save Anyway" when
+// editing). An exact duplicate only shows "You already have this appointment."
 
 type FieldErrors = Partial<
   Record<"doctor_name" | "date" | "time" | "location" | "address", string>
@@ -48,6 +59,20 @@ const formFromAppointment = (
   };
 };
 
+// -> "Dr. Overlap One – 10:00 AM on Wednesday, December 16"
+const describeConflict = (conflict: AppointmentConflict) => {
+  const date = parseAppointmentDate(conflict.appointment_date);
+  const day = date.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  return `${conflict.doctors_name} – ${formatClock(date)} on ${day}`;
+};
+
+// Changing any of these after a warning makes the warning out of date
+const dateTimeFields = new Set(["month", "day", "year", "time"]);
+
 const AddAppointmentModal = ({
   appointment,
   onClose,
@@ -63,7 +88,18 @@ const AddAppointmentModal = ({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [generalError, setGeneralError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  // The appointments the chosen time is close to, or null when there is no warning
+  const [conflicts, setConflicts] = useState<AppointmentConflict[] | null>(
+    null,
+  );
   const doctorInput = useRef<HTMLInputElement>(null);
+  const timeInput = useRef<HTMLInputElement>(null);
+  const anywayButton = useRef<HTMLButtonElement>(null);
+
+  // When the warning appears, put the keyboard on "Add Anyway" so Enter confirms it
+  useEffect(() => {
+    if (conflicts) anywayButton.current?.focus();
+  }, [conflicts]);
 
   // Cursor starts in DOCTOR NAME (runs once, when the popup opens)
   useEffect(() => {
@@ -83,10 +119,22 @@ const AddAppointmentModal = ({
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
+    if (dateTimeFields.has(name)) setConflicts(null);
   };
 
-  const handleSubmit = async (event: SubmitEvent<HTMLFormElement>) => {
+  // "Change Time": hide the warning, keep everything typed, go to TIME
+  const changeTime = () => {
+    setConflicts(null);
+    timeInput.current?.focus();
+  };
+
+  const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
+    void save(false);
+  };
+
+  // confirmOverlap = true is "Add Anyway" / "Save Anyway"
+  const save = async (confirmOverlap: boolean) => {
 
     // Same messages as the server, so the user sees the same text either way
     const missing: FieldErrors = {};
@@ -97,23 +145,29 @@ const AddAppointmentModal = ({
     if (!form.time.trim()) missing.time = "Time is required.";
     setErrors(missing);
     setGeneralError("");
+    setConflicts(null);
     if (Object.keys(missing).length > 0) return;
 
     setIsSaving(true);
     try {
       //const saved = await addAppointment(form);
       const saved = appointment
-        ? await updateAppointment(appointment.aid, form)
-        : await addAppointment(form);
+        ? await updateAppointment(appointment.aid, form, confirmOverlap)
+        : await addAppointment(form, confirmOverlap);
       onSaved(saved);
     } catch (error: unknown) {
       const err = error as {
         status?: number;
         error?: string;
         errors?: FieldErrors;
+        conflicts?: AppointmentConflict[];
       };
       if (err?.status === 401) {
         onUnauthorized();
+        return;
+      }
+      if (err?.status === 409 && err.conflicts?.length) {
+        setConflicts(err.conflicts); // overlap: warn, let the user decide
         return;
       }
       if (err?.errors) {
@@ -148,7 +202,7 @@ const AddAppointmentModal = ({
         className="appointments-modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="appointments-modal-title"
+        aria-labelledby="appointment-modal-title"
       >
         <button
           className="appointments-modal-close"
@@ -238,6 +292,7 @@ const AddAppointmentModal = ({
           <label className="appointments-modal-field">
             <span>TIME</span>
             <input
+              ref={timeInput}
               name="time"
               type="text"
               placeholder="10:30 AM"
@@ -283,21 +338,55 @@ const AddAppointmentModal = ({
                 {generalError}
               </p>
             )}
-            <button
-              className="appointments-modal-submit"
-              type="submit"
-              disabled={isSaving}
-            >
-              {isSaving ? (
-                "Saving..."
-              ) : isEditing ? (
-                "Save Changes"
-              ) : (
-                <>
-                  <span aria-hidden="true">+</span> Add Appointment
-                </>
-              )}
-            </button>
+            {conflicts ? (
+              <div className="appointments-modal-warning" role="alert">
+                <p>This time is close to another appointment:</p>
+                <ul>
+                  {conflicts.map((conflict) => (
+                    <li key={conflict.aid}>{describeConflict(conflict)}</li>
+                  ))}
+                </ul>
+                <div className="appointments-modal-warning-actions">
+                  <button
+                    className="appointments-modal-change"
+                    type="button"
+                    onClick={changeTime}
+                    disabled={isSaving}
+                  >
+                    Change Time
+                  </button>
+                  <button
+                    ref={anywayButton}
+                    className="appointments-modal-submit"
+                    type="button"
+                    onClick={() => void save(true)}
+                    disabled={isSaving}
+                  >
+                    {isSaving
+                      ? "Saving..."
+                      : isEditing
+                        ? "Save Anyway"
+                        : "Add Anyway"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                className="appointments-modal-submit"
+                type="submit"
+                disabled={isSaving}
+              >
+                {isSaving ? (
+                  "Saving..."
+                ) : isEditing ? (
+                  "Save Changes"
+                ) : (
+                  <>
+                    <span aria-hidden="true">+</span> Add Appointment
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </form>
       </section>
