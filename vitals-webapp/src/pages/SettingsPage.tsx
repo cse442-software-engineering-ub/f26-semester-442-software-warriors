@@ -19,6 +19,7 @@ import "./SettingsPage.css";
 type ModalName = "password" | "delete" | "saved" | "password-saved" | null;
 type ProfileFields = "name" | "phone" | "email";
 type FieldErrors = Partial<Record<ProfileFields, string>>;
+const profileLimits = { name: 100, email: 150 } as const;
 interface SettingsApiError {
   status: number;
   error?: string;
@@ -119,7 +120,6 @@ const SettingsPage = () => {
   const [modal, setModal] = useState<ModalName>(null);
   const [passwordErrors, setPasswordErrors] = useState<{ oldPassword?: string; newPassword?: string }>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [emailLimitExceeded, setEmailLimitExceeded] = useState(false);
   const [requestError, setRequestError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -188,20 +188,21 @@ const SettingsPage = () => {
   const updateProfile = (event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
     if (name !== "name" && name !== "phone" && name !== "email") return;
-    if (name === "email") {
-      // users.email is varchar(150), the same limit as account.php
-      setEmailLimitExceeded(value.length > 150);
-      setProfile((current) => ({ ...current, email: value.slice(0, 150) }));
-    } else {
-      setProfile((current) => ({
-        ...current,
-        [name]: name === "phone" ? formatPhoneNumber(value) : value,
-      }));
-    }
+    const characters = name === "name" ? Array.from(value) : value.split("");
+    const limit = name === "phone" ? undefined : profileLimits[name];
+    const tooLong = limit !== undefined && characters.length > limit;
+    setProfile((current) => ({
+      ...current,
+      [name]: name === "phone" ? formatPhoneNumber(value) : characters.slice(0, limit).join(""),
+    }));
     setFieldErrors((current) => {
-      if (!current[name]) return current;
       const next = { ...current };
-      delete next[name];
+      if (tooLong) {
+        const label = name === "name" ? "Name" : "Email";
+        next[name] = `${label} cannot be longer than ${limit} characters.`;
+      } else {
+        delete next[name];
+      }
       return next;
     });
     setRequestError("");
@@ -215,14 +216,16 @@ const SettingsPage = () => {
     const errors: FieldErrors = {};
     const phoneDigits = profile.phone.replace(/\D/g, "");
     if (!profile.name.trim()) errors.name = "Name is required.";
+    else if (Array.from(profile.name).length > profileLimits.name)
+      errors.name = `Name cannot be longer than ${profileLimits.name} characters.`;
     if (!profile.phone.trim()) {
       errors.phone = "Phone Number is required.";
     } else if (phoneDigits.length !== 10 && phoneDigits !== savedPhoneDigits) {
       // 10 digits, the same as account.php (an older saved phone can stay as it is)
       errors.phone = "Please enter a 10-digit phone number.";
     }
-    if (emailLimitExceeded) {
-      errors.email = "Character limit exceeded.";
+    if (profile.email.length > profileLimits.email) {
+      errors.email = `Email cannot be longer than ${profileLimits.email} characters.`;
     } else if (!profile.email.trim()) {
       errors.email = "Email Address is required.";
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email)) {
