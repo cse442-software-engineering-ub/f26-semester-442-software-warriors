@@ -95,6 +95,28 @@ interface AppLayoutProps {
   destinations?: Partial<Record<SidebarSection, string>>;
 }
 
+// Clickable VITALS logo for desktop and mobile layouts.
+const VitalsHomeLink = ({ mobile = false }: { mobile?: boolean }) => (
+  <Link
+    className={mobile ? "app-mobile-brand" : "app-sidebar-brand"}
+    to="/dashboard"
+    aria-label="VITALS Home"
+  >
+    {mobile ? (
+      <span
+        className="app-mobile-brand-logo"
+        aria-hidden="true"
+        style={{
+          maskImage: `url("${VitalsLogo}")`,
+          WebkitMaskImage: `url("${VitalsLogo}")`,
+        }}
+      />
+    ) : (
+      <img src={VitalsLogo} alt="Vitals" />
+    )}
+  </Link>
+);
+
 const AppSidebar = ({
   activeItem,
   userName = "Jane Doe",
@@ -102,9 +124,7 @@ const AppSidebar = ({
   destinations,
 }: Omit<AppLayoutProps, "children">) => (
   <aside className="app-sidebar">
-    <div className="app-sidebar-brand">
-      <img src={VitalsLogo} alt="Vitals" />
-    </div>
+    <VitalsHomeLink />
     <nav className="app-sidebar-navigation" aria-label="Main navigation">
       {sidebarSections.map((section) => (
         <Link
@@ -214,7 +234,10 @@ const AppLayout = ({
         accountLabel={relatedPersonLabel}
         destinations={destinations}
       />
-      <main className="app-layout-main">{children}</main>
+      <main className="app-layout-main">
+        <VitalsHomeLink mobile />
+        {children}
+      </main>
     </div>
   );
 };
