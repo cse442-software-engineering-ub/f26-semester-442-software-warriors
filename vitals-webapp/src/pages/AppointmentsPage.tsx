@@ -29,6 +29,7 @@ const sortSoonestFirst = (list: AppointmentRecord[]) =>
       a.appointment_date.localeCompare(b.appointment_date) || a.aid - b.aid,
   );
 
+/* Appointment notes are deferred.
 const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
   const [notes, setNotes] = useState("");
   const [notesError, setNotesError] = useState("");
@@ -110,18 +111,19 @@ const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
     </div>
   );
 };
+*/
 
 const AppointmentCard = ({
   appointment,
   onEdit,
-  onAddNote,
+  // onAddNote,
   onRemove,
   isPast,
   canEdit,
 }: {
   appointment: AppointmentRecord;
   onEdit: (Appointment: AppointmentRecord) => void;
-  onAddNote: () => void;
+  // onAddNote: () => void;
   onRemove: (appointment: AppointmentRecord) => void;
   isPast: boolean;
   canEdit: boolean;
@@ -143,7 +145,7 @@ const AppointmentCard = ({
           <strong>{formatDayLabel(date)}</strong>
           <span>{formatClock(date)}</span>
         </div>
-        {isPast && (
+        {/* {isPast && (
           <button
             className="appointments-note-button"
             type="button"
@@ -151,7 +153,7 @@ const AppointmentCard = ({
           >
             Add Note
           </button>
-        )}
+        )} */}
       </div>
       { !isPast && canEdit && (
             // Same pencil as the Medications page
@@ -176,13 +178,13 @@ const AppointmentCard = ({
                   <path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" />
                 </svg>
             </button>
-            <button
+            {/* <button
               className="appointments-note-button"
               type="button"
               onClick={onAddNote}
             >
               Add Note
-            </button>
+            </button> */}
             <button
               className="appointments-remove-button"
               type="button"
@@ -207,7 +209,7 @@ const AppointmentsPage = () => {
   const [isUpcoming, setIsUpcoming] = useState(true);
   // The appointment being edited, or null when the Edit popup is closed
   const [editing, setEditing] = useState<AppointmentRecord | null>(null);
-  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  // const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [toRemove, setToRemove] = useState<AppointmentRecord | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -410,7 +412,7 @@ const AppointmentsPage = () => {
                   canEdit={isAccountLoaded && canEditAppointments}
                   appointment={appointment}
                   onEdit={setEditing}
-                  onAddNote={() => setIsEditingNotes(true)}
+                  /* onAddNote={() => setIsEditingNotes(true)} */
                   onRemove={askToRemove}
                 />
               ))}
@@ -447,7 +449,7 @@ const AppointmentsPage = () => {
                   canEdit={isAccountLoaded && canEditAppointments}
                   appointment={appointment}
                   onEdit={setEditing}
-                  onAddNote={() => setIsEditingNotes(true)}
+                  /* onAddNote={() => setIsEditingNotes(true)} */
                   onRemove={askToRemove}
                 />
               ))}
@@ -477,9 +479,9 @@ const AppointmentsPage = () => {
         />
       )}
 
-      {isEditingNotes && (
+      {/* {isEditingNotes && (
         <EditNotesModal onClose={() => setIsEditingNotes(false)} />
-      )}
+      )} */}
 
       {/* Same confirm box as Logout, so it reuses the app-logout-dialog styles */}
       {toRemove && (
