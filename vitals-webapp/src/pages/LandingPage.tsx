@@ -27,6 +27,12 @@ const LandingPage: React.FC = () => {
             {/*main content*/}
             <div className="flex-1 flex flex-col items-center justify-center px-6">
 
+
+                <img
+                    src={RegisterIcon}
+                    alt="Blood Pressure 120/80 updated today and Lisinopril (10mg): Taken at 8:00 AM"
+                    className="w-full max-w-[360px] h-auto object-contain mt-5 mb-10 md:mt-5 mb-10"
+                />
                 {/*logo and tagline*/}
                 <img 
                     src={VitalsLogo} 
@@ -59,11 +65,6 @@ const LandingPage: React.FC = () => {
                     </button>
                 </div>
                 
-                <img
-                    src={RegisterIcon}
-                    alt="Blood Pressure 120/80 updated today and Lisinopril (10mg): Taken at 8:00 AM"
-                    className="w-full max-w-[360px] h-auto object-contain mt-10 md:mt-16 mb-8"
-                />
             </div>
 
             {/*disclaimer at the bottom of the page*/}

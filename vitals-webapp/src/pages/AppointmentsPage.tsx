@@ -151,7 +151,7 @@ const AppointmentCard = ({
             type="button"
             onClick={onAddNote}
           >
-            Add Note
+            + notes
           </button>
         )} */}
       </div>
@@ -183,7 +183,7 @@ const AppointmentCard = ({
               type="button"
               onClick={onAddNote}
             >
-              Add Note
+              + notes
             </button> */}
             <button
               className="appointments-remove-button"
