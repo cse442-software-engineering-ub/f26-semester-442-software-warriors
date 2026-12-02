@@ -3,7 +3,12 @@ import { useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
 import AddAppointmentModal from "../components/AddAppointmentModal";
 import WeekCalendar from "../components/WeekCalendar";
-import { getAccount, getAllAppointments, getAppointmentNotes, removeAppointment, saveAppointmentNotes } from "../api";
+import {
+  getAccount,
+  getAllAppointments,
+  removeAppointment,
+  saveAppointmentNotes,
+} from "../api";
 import type { AppointmentRecord } from "../api";
 import {
   formatClock,
@@ -29,36 +34,20 @@ const sortSoonestFirst = (list: AppointmentRecord[]) =>
       a.appointment_date.localeCompare(b.appointment_date) || a.aid - b.aid,
   );
 
-/* Appointment notes are deferred.
-const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
-  const [notes, setNotes] = useState("");
+const EditNotesModal = ({
+  appointment,
+  onClose,
+  onSave,
+  onUnauthorized,
+}: {
+  appointment: AppointmentRecord;
+  onClose: () => void;
+  onSave: (aid: number, notes: string) => Promise<void>;
+  onUnauthorized: () => void;
+}) => {
+  const [notes, setNotes] = useState(appointment.notes ?? "");
   const [notesError, setNotesError] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    getAppointmentNotes(aid)
-      .then((savedNotes) => {
-        if (active) setNotes(savedNotes ?? "");
-      })
-      .catch((error: unknown) => {
-        if (!active) return;
-        if (isUnauthorized(error)) {
-          navigate("/login", { replace: true });
-          return;
-        }
-        setLoadError("Couldn't load the appointment note. Please try again.");
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [aid, navigate]);
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -85,6 +74,22 @@ const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
           ? error.error
           : "Couldn't save the appointment note. Please try again.",
       );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const saveNotes = async () => {
+    setNotesError("");
+    setIsSaving(true);
+    try {
+      await onSave(appointment.aid, notes);
+    } catch (error: unknown) {
+      if (isUnauthorized(error)) {
+        onUnauthorized();
+        return;
+      }
+      setNotesError("Could not save notes. Please try again.");
     } finally {
       setIsSaving(false);
     }
@@ -126,7 +131,7 @@ const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
             <p className="appointments-modal-error" role="alert">{loadError}</p>
           )}
           <label className="appointments-modal-field">
-            <span>EDIT NOTE</span>
+            <span>NOTES</span>
             <textarea
               rows={5}
               placeholder="Add notes for this appointment"
@@ -164,10 +169,10 @@ const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
             <button
               className="appointments-modal-submit"
               type="button"
-              disabled={isLoading || isSaving || Boolean(loadError) || !canEdit}
+              disabled={isSaving || Boolean(notesError)}
               onClick={saveNotes}
             >
-              {isSaving ? "Saving..." : "Save Changes"}
+              Save notes
             </button>
           </div>
         </div>
@@ -175,19 +180,18 @@ const EditNotesModal = ({ onClose }: { onClose: () => void }) => {
     </div>
   );
 };
-*/
 
 const AppointmentCard = ({
   appointment,
   onEdit,
-  // onAddNote,
+  onAddNote,
   onRemove,
   isPast,
   canEdit,
 }: {
   appointment: AppointmentRecord;
   onEdit: (Appointment: AppointmentRecord) => void;
-  // onAddNote: () => void;
+  onAddNote: (appointment: AppointmentRecord) => void;
   onRemove: (appointment: AppointmentRecord) => void;
   isPast: boolean;
   canEdit: boolean;
@@ -209,15 +213,13 @@ const AppointmentCard = ({
           <strong>{formatDayLabel(date)}</strong>
           <span>{formatClock(date)}</span>
         </div>
-        {/* {isPast && (
-          <button
-            className="appointments-note-button"
-            type="button"
-            onClick={onAddNote}
-          >
-            + notes
-          </button>
-        )} */}
+        <button
+          className="appointments-note-button"
+          type="button"
+          onClick={() => onAddNote(appointment)}
+        >
+          Notes
+        </button>
       </div>
       { !isPast && canEdit && (
             // Same pencil as the Medications page
@@ -242,13 +244,6 @@ const AppointmentCard = ({
                   <path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" />
                 </svg>
             </button>
-            {/* <button
-              className="appointments-note-button"
-              type="button"
-              onClick={onAddNote}
-            >
-              + notes
-            </button> */}
             <button
               className="appointments-remove-button"
               type="button"
@@ -273,7 +268,7 @@ const AppointmentsPage = () => {
   const [isUpcoming, setIsUpcoming] = useState(true);
   // The appointment being edited, or null when the Edit popup is closed
   const [editing, setEditing] = useState<AppointmentRecord | null>(null);
-  // const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [editingNotes, setEditingNotes] = useState<AppointmentRecord | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [toRemove, setToRemove] = useState<AppointmentRecord | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -360,6 +355,18 @@ const AppointmentsPage = () => {
   const closePopup = () => {
     setIsAdding(false);
     setEditing(null);
+  };
+
+  const handleSaveNotes = async (aid: number, notes: string) => {
+    await saveAppointmentNotes(aid, notes);
+    const updateNotes = (current: AppointmentRecord[]) =>
+      current.map((appointment) =>
+        appointment.aid === aid ? { ...appointment, notes } : appointment,
+      );
+    setAppointments(updateNotes);
+    setPastAppointments(updateNotes);
+    setEditingNotes(null);
+    setStatusMessage("Notes saved.");
   };
 
   const askToRemove = (appointment: AppointmentRecord) => {
@@ -476,7 +483,7 @@ const AppointmentsPage = () => {
                   canEdit={isAccountLoaded && canEditAppointments}
                   appointment={appointment}
                   onEdit={setEditing}
-                  /* onAddNote={() => setIsEditingNotes(true)} */
+                  onAddNote={setEditingNotes}
                   onRemove={askToRemove}
                 />
               ))}
@@ -513,7 +520,7 @@ const AppointmentsPage = () => {
                   canEdit={isAccountLoaded && canEditAppointments}
                   appointment={appointment}
                   onEdit={setEditing}
-                  /* onAddNote={() => setIsEditingNotes(true)} */
+                  onAddNote={setEditingNotes}
                   onRemove={askToRemove}
                 />
               ))}
@@ -543,9 +550,15 @@ const AppointmentsPage = () => {
         />
       )}
 
-      {/* {isEditingNotes && (
-        <EditNotesModal onClose={() => setIsEditingNotes(false)} />
-      )} */}
+      {editingNotes && (
+        <EditNotesModal
+          key={editingNotes.aid}
+          appointment={editingNotes}
+          onClose={() => setEditingNotes(null)}
+          onSave={handleSaveNotes}
+          onUnauthorized={goToLogin}
+        />
+      )}
 
       {/* Same confirm box as Logout, so it reuses the app-logout-dialog styles */}
       {toRemove && (

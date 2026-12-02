@@ -775,6 +775,7 @@ export interface AppointmentRecord {
   appointment_date: string;
   location: string | null;
   address: string | null;
+  notes?: string | null;
 }
 
 // What the New Appointment popup sends (every box is text, the server checks it)
@@ -804,27 +805,22 @@ export async function getAllAppointments(): Promise<AllAppointmentsResponse> {
   };
 }
 
-export async function getAppointmentNotes(aid: number): Promise<string | null> {
-  const data = await settingsRequest<{ notes: string | null }>(
-    `appointments.php?action=notes&aid=${aid}`,
-  );
-  if (data.notes !== null && typeof data.notes !== "string") {
-    throw new Error("Invalid appointment notes response.");
-  }
-  return data.notes;
-}
-
-export async function saveAppointmentNotes(aid: number, notes: string): Promise<void> {
-  const data = await settingsRequest<{ saved: boolean }>(
-    `appointments.php?action=notes&aid=${aid}`,
+export async function saveAppointmentNotes(
+  aid: number,
+  notes: string,
+): Promise<void> {
+  const data = await settingsRequest<{ success?: boolean }>(
+    "appointment_notes.php",
     {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
-      body: new URLSearchParams({ notes }).toString(),
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      },
+      body: new URLSearchParams({ aid: String(aid), notes }).toString(),
     },
   );
-  if (data.saved !== true) {
-    throw new Error("Invalid appointment notes save response.");
+  if (data.success !== true) {
+    throw new Error("The server did not confirm that the notes were saved.");
   }
 }
 
