@@ -73,6 +73,8 @@ async function settingsRequest<T>(
           ? data.error
           : "Something went wrong. Please try again later.",
       errors: data?.errors,
+      // 409 from appointments.php: the appointments the chosen time is close to (#F)
+      conflicts: Array.isArray(data?.conflicts) ? data.conflicts : undefined,
     };
   }
 
@@ -838,11 +840,37 @@ export async function getAppointmentsInRange(
   return data.appointments ?? [];
 }
 
+// GET appointments.php?year=YYYY (#135): which months of that year have appointments, and the
+// first and last year with any appointment (null when there are none). For the calendar's
+// Month/Year dropdowns (#136).
+export type AppointmentMonths = {
+  year: number;
+  months: number[];
+  first_year: number | null;
+  last_year: number | null;
+};
+
+export async function getAppointmentMonths(
+  year: number,
+): Promise<AppointmentMonths> {
+  return settingsRequest<AppointmentMonths>(`appointments.php?year=${year}`);
+}
+
 // POST appointments.php (form fields)
 // 201 { appointment: {...} }          -> saved, returns the new row
 // 400 { errors: { field: message } }  -> show each message under its box
+// 409 from POST/PUT appointments.php (#B): an exact duplicate has only "error"; an overlap
+// also lists the appointments it clashes with. Sending confirmOverlap saves it anyway.
+export type AppointmentConflict = {
+  aid: number;
+  doctors_name: string;
+  appointment_date: string;
+  location: string | null;
+};
+
 export async function addAppointment(
   input: AppointmentInput,
+  confirmOverlap = false,
 ): Promise<AppointmentRecord> {
   //const params = new URLSearchParams();
   //for (const [key, value] of Object.entries(input)) {
@@ -857,7 +885,7 @@ export async function addAppointment(
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
       },
       //body: params.toString(),
-      body: appointmentFormBody(input),
+      body: appointmentFormBody(input, confirmOverlap),
     },
   );
   return data.appointment;
@@ -870,6 +898,7 @@ export async function addAppointment(
 export async function updateAppointment(
   aid: number,
   input: AppointmentInput,
+  confirmOverlap = false,
 ): Promise<AppointmentRecord> {
   const data = await settingsRequest<{ appointment: AppointmentRecord }>(
     `appointments.php?aid=${aid}`,
@@ -878,18 +907,23 @@ export async function updateAppointment(
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
       },
-      body: appointmentFormBody(input),
+      body: appointmentFormBody(input, confirmOverlap),
     },
   );
   return data.appointment;
 }
 
 // The 7 popup boxes as "doctor_name=...&month=..." (trimmed), for POST and PUT
-function appointmentFormBody(input: AppointmentInput): string {
+function appointmentFormBody(
+  input: AppointmentInput,
+  confirmOverlap = false,
+): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) {
     params.append(key, value.trim());
   }
+  // "Add Anyway" / "Save Anyway" after an overlap warning (#B)
+  if (confirmOverlap) params.append("confirm_overlap", "1");
   return params.toString();
 }
 // DELETE appointments.php?aid=N -> 200 { deleted: true }, 404 when it is not yours or not found

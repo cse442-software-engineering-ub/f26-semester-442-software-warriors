@@ -19,6 +19,7 @@ import "./SettingsPage.css";
 type ModalName = "password" | "delete" | "saved" | "password-saved" | null;
 type ProfileFields = "name" | "phone" | "email";
 type FieldErrors = Partial<Record<ProfileFields, string>>;
+const profileLimits = { name: 100, email: 150 } as const;
 interface SettingsApiError {
   status: number;
   error?: string;
@@ -101,6 +102,7 @@ const SettingsPage = () => {
   const navigate = useNavigate();
   const [profile, setProfile] = useState<Profile>({ name: "", phone: "", email: "" });
   const [savedName, setSavedName] = useState("");
+  const [savedPhoneDigits, setSavedPhoneDigits] = useState("");
   const [isCaregiver, setIsCaregiver] = useState(false);
   const [permissionsPatientName, setPermissionsPatientName] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"personal" | "caregiver">("personal");
@@ -118,7 +120,6 @@ const SettingsPage = () => {
   const [modal, setModal] = useState<ModalName>(null);
   const [passwordErrors, setPasswordErrors] = useState<{ oldPassword?: string; newPassword?: string }>({});
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [emailLimitExceeded, setEmailLimitExceeded] = useState(false);
   const [requestError, setRequestError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -135,6 +136,7 @@ const SettingsPage = () => {
           email: account.email,
         });
         setSavedName(account.name);
+        setSavedPhoneDigits(account.phone.replace(/\D/g, ""));
         setIsCaregiver(account.isCaregiver);
         setPermissionsPatientName(account.relatedPersonName);
         setViewMode(account.viewMode ?? (account.isCaregiver ? "caregiver" : "personal"));
@@ -186,19 +188,21 @@ const SettingsPage = () => {
   const updateProfile = (event: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
     if (name !== "name" && name !== "phone" && name !== "email") return;
-    if (name === "email") {
-      setEmailLimitExceeded(value.length > 254);
-      setProfile((current) => ({ ...current, email: value.slice(0, 254) }));
-    } else {
-      setProfile((current) => ({
-        ...current,
-        [name]: name === "phone" ? formatPhoneNumber(value) : value,
-      }));
-    }
+    const characters = name === "name" ? Array.from(value) : value.split("");
+    const limit = name === "phone" ? undefined : profileLimits[name];
+    const tooLong = limit !== undefined && characters.length > limit;
+    setProfile((current) => ({
+      ...current,
+      [name]: name === "phone" ? formatPhoneNumber(value) : characters.slice(0, limit).join(""),
+    }));
     setFieldErrors((current) => {
-      if (!current[name]) return current;
       const next = { ...current };
-      delete next[name];
+      if (tooLong) {
+        const label = name === "name" ? "Name" : "Email";
+        next[name] = `${label} cannot be longer than ${limit} characters.`;
+      } else {
+        delete next[name];
+      }
       return next;
     });
     setRequestError("");
@@ -212,13 +216,16 @@ const SettingsPage = () => {
     const errors: FieldErrors = {};
     const phoneDigits = profile.phone.replace(/\D/g, "");
     if (!profile.name.trim()) errors.name = "Name is required.";
+    else if (Array.from(profile.name).length > profileLimits.name)
+      errors.name = `Name cannot be longer than ${profileLimits.name} characters.`;
     if (!profile.phone.trim()) {
       errors.phone = "Phone Number is required.";
-    } else if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-      errors.phone = "Please enter a valid phone number.";
+    } else if (phoneDigits.length !== 10 && phoneDigits !== savedPhoneDigits) {
+      // 10 digits, the same as account.php (an older saved phone can stay as it is)
+      errors.phone = "Please enter a 10-digit phone number.";
     }
-    if (emailLimitExceeded) {
-      errors.email = "Character limit exceeded.";
+    if (profile.email.length > profileLimits.email) {
+      errors.email = `Email cannot be longer than ${profileLimits.email} characters.`;
     } else if (!profile.email.trim()) {
       errors.email = "Email Address is required.";
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile.email)) {
@@ -239,6 +246,7 @@ const SettingsPage = () => {
         email: profile.email.trim(),
       });
       setSavedName(profile.name.trim());
+      setSavedPhoneDigits(profile.phone.replace(/\D/g, ""));
       window.dispatchEvent(new Event(ACCOUNT_UPDATED_EVENT));
       setModal("saved");
     } catch (error: unknown) {
@@ -481,7 +489,7 @@ const SettingsPage = () => {
           <div className="settings-preference-row settings-security-row settings-notifications">
             <div className="settings-field">
               <h2 id="notifications-heading">NOTIFICATION PREFERENCES</h2>
-              <p>Send reminders and important account updates to your email address.</p>
+              <p>Send blood pressure and appointment reminders to your email address.</p>
             </div>
             <div className="settings-permission-list">
               <div className="settings-permission-row">
@@ -492,7 +500,7 @@ const SettingsPage = () => {
                   className="settings-permission-switch settings-field"
                   type="button"
                   role="switch"
-                  aria-label="Email Notifications"
+                  aria-label="Email Notifications Button"
                   aria-checked={emailNotifications}
                   onClick={() => {
                     setEmailNotifications((current) => {

@@ -47,6 +47,8 @@
   min-height: 54px;
   align-items: center;
   padding: 0 10px 26px;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .app-sidebar-brand img {
@@ -55,6 +57,34 @@
   max-height: 42px;
   object-fit: contain;
   object-position: left center;
+}
+
+.app-sidebar-brand:focus-visible {
+  outline: 3px solid #aec9f2;
+  outline-offset: 2px;
+}
+
+/* Mobile VITALS logo is hidden on desktop. */
+.app-mobile-brand {
+  display: none;
+}
+
+.app-mobile-brand-logo {
+  display: block;
+  width: 122px;
+  height: 42px;
+  background-color: var(--app-blue);
+  mask-size: contain;
+  mask-position: left center;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  -webkit-mask-position: left center;
+  -webkit-mask-repeat: no-repeat;
+}
+
+.app-mobile-brand:focus-visible {
+  outline: 3px solid var(--app-blue);
+  outline-offset: 3px;
 }
 
 .app-sidebar-navigation {
@@ -323,6 +353,15 @@
     padding: 30px 18px calc(180px + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Display the blue VITALS logo at the top of mobile pages. */
+  .app-mobile-brand {
+    display: inline-flex;
+    align-self: flex-start;
+    margin-bottom: 20px;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
   .home-content,
   .settings-content {
     margin-block: 0;
@@ -351,6 +390,7 @@
     display: flex;
     min-width: 0;
     width: 100%;
+    order: 6;
   }
 
   .app-logout-control-bottomnav .app-sidebar-link {
@@ -371,6 +411,33 @@
     align-items: stretch;
     gap: 3px 5px;
     padding: 0;
+  }
+
+  /* Rearrange navigation buttons for mobile only. */
+
+  /* Home: bottom middle */
+  .app-sidebar-navigation > :nth-child(1) {
+    order: 5;
+  }
+
+  /* Medications: top middle */
+  .app-sidebar-navigation > :nth-child(2) {
+    order: 2;
+  }
+
+  /* Appointments: top right */
+  .app-sidebar-navigation > :nth-child(3) {
+    order: 3;
+  }
+
+  /* Journal: top left */
+  .app-sidebar-navigation > :nth-child(4) {
+    order: 1;
+  }
+
+  /* Profile: bottom left */
+  .app-sidebar-navigation > :nth-child(5) {
+    order: 4;
   }
 
   .app-sidebar-link {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getAppointmentsInRange } from "../api";
-import type { AppointmentRecord } from "../api";
+import { getAppointmentMonths, getAppointmentsInRange } from "../api";
+import type { AppointmentMonths, AppointmentRecord } from "../api";
 import {
   addDays,
   formatClock,
@@ -16,8 +16,26 @@ import {
 // #133: it loads the shown week from appointments.php?from=&to= (#132), so past days get
 // their appointments too. A dot marks each day with an appointment, and clicking a day
 // lists only that day (click it again for the whole week).
+// #136: Month and Year dropdowns jump straight to a month (the week with its 1st day) and put
+// a dot on every month that has an appointment (appointments.php?year=, #135). They show the
+// month of the week's Sunday, so the arrows keep them in sync.
 
 const dayLetters = ["M", "T", "W", "T", "F", "S", "S"];
+
+const monthNames = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 const isUnauthorized = (error: unknown) =>
   typeof error === "object" &&
@@ -56,6 +74,55 @@ const WeekCalendar = ({ reloadKey }: { reloadKey: number }) => {
   const isLoading = loaded?.request !== request;
   const loadError = isLoading ? "" : (loaded?.error ?? "");
 
+  // The dropdowns show the month of the week's Sunday. Picking a month jumps to the week with
+  // its 1st day, and that week's Sunday is always in the picked month.
+  const shownMonth = days[6].getMonth();
+  const shownYear = days[6].getFullYear();
+  const [yearInfo, setYearInfo] = useState<{
+    request: string;
+    data: AppointmentMonths;
+  } | null>(null);
+  const yearRequest = `${shownYear}#${reloadKey}`;
+  const monthsWithAppointments =
+    yearInfo?.request === yearRequest ? yearInfo.data.months : [];
+
+  // Load which months of the shown year have appointments, again after an add/edit/remove.
+  // If it fails, the months just have no dots (the week below still loads on its own).
+  useEffect(() => {
+    let isCurrent = true;
+    const request = `${shownYear}#${reloadKey}`;
+    getAppointmentMonths(shownYear)
+      .then((data) => {
+        if (isCurrent) setYearInfo({ request, data });
+      })
+      .catch((error: unknown) => {
+        if (isCurrent && isUnauthorized(error)) {
+          navigate("/login", { replace: true });
+        }
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [shownYear, reloadKey, navigate]);
+
+  // Last year to 2 years ahead, stretched to the first and last year with an appointment,
+  // and always including the year being shown (the arrows can go past the list)
+  const thisYear = today.getFullYear();
+  const firstYear = Math.min(
+    thisYear - 1,
+    yearInfo?.data.first_year ?? thisYear,
+    shownYear,
+  );
+  const lastYear = Math.max(
+    thisYear + 2,
+    yearInfo?.data.last_year ?? thisYear,
+    shownYear,
+  );
+  const yearOptions = Array.from(
+    { length: lastYear - firstYear + 1 },
+    (_, index) => firstYear + index,
+  );
+
   // Load the shown week again when the week changes, after an add/edit/remove (reloadKey)
   // and when "Try again" is clicked
   useEffect(() => {
@@ -84,16 +151,6 @@ const WeekCalendar = ({ reloadKey }: { reloadKey: number }) => {
     };
   }, [from, to, reloadKey, retryCount, navigate]);
 
-  // "October 2026", or "Oct – Nov 2026" when the week crosses into the next month
-  const lastDay = days[6];
-  const monthLabel =
-    weekStart.getMonth() === lastDay.getMonth()
-      ? weekStart.toLocaleDateString("en-US", {
-          month: "long",
-          year: "numeric",
-        })
-      : `${weekStart.toLocaleDateString("en-US", { month: "short" })} - ${lastDay.toLocaleDateString("en-US", { month: "short", year: "numeric" })}`;
-
   // The backend sends them soonest first, so the list stays sorted
   const thisWeek = (loaded?.range === range ? loaded.appointments : []).map(
     (appointment) => ({
@@ -112,6 +169,11 @@ const WeekCalendar = ({ reloadKey }: { reloadKey: number }) => {
     setWeekStart(addDays(weekStart, step));
   };
 
+  const jumpToMonth = (year: number, month: number) => {
+    setSelectedDay(null);
+    setWeekStart(startOfWeek(new Date(year, month, 1)));
+  };
+
   return (
     <section
       className="home-card appointments-calendar"
@@ -119,7 +181,54 @@ const WeekCalendar = ({ reloadKey }: { reloadKey: number }) => {
       aria-busy={isLoading}
     >
       <div className="appointments-calendar-header">
-        <h2>{monthLabel}</h2>
+        <h2 className="appointments-visually-hidden">
+          {monthNames[shownMonth]} {shownYear}
+        </h2>
+        <div className="appointments-calendar-pickers">
+          <label className="appointments-visually-hidden" htmlFor="calendar-month">
+            Month
+          </label>
+          <select
+            id="calendar-month"
+            className="appointments-calendar-select"
+            value={shownMonth}
+            onChange={(event) =>
+              jumpToMonth(shownYear, Number(event.target.value))
+            }
+          >
+            {monthNames.map((name, index) => {
+              const hasAppointments = monthsWithAppointments.includes(index + 1);
+              return (
+                <option
+                  key={name}
+                  value={index}
+                  aria-label={
+                    hasAppointments ? `${name}, has appointments` : name
+                  }
+                >
+                  {hasAppointments ? `${name} \u2022` : name}
+                </option>
+              );
+            })}
+          </select>
+          <label className="appointments-visually-hidden" htmlFor="calendar-year">
+            Year
+          </label>
+          <select
+            id="calendar-year"
+            className="appointments-calendar-select"
+            value={shownYear}
+            onChange={(event) =>
+              jumpToMonth(Number(event.target.value), shownMonth)
+            }
+          >
+            {yearOptions.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="appointments-calendar-arrows">
           <button
             type="button"

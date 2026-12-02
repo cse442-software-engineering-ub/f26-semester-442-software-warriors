@@ -97,7 +97,48 @@ function findMine(PDO $pdo, int $aid, int $uid): ?array {
     return $row;
 }
 
-// The ?aid=N in the URL, used by notes GET and POST, PUT and DELETE. Stops with 400 when it is missing or not a number.
+// Other appointments of the same person near $when (less than 60 minutes before or after).
+// Returns [is it an exact duplicate?, the nearby appointments, soonest first].
+// Exact duplicate = same doctor (no case, no outer spaces) at exactly the same date and time.
+// $exceptAid leaves out the appointment being edited, so it never clashes with itself.
+function findConflicts(PDO $pdo, int $uid, string $when, string $doctor, int $exceptAid = 0): array {
+    $stmt = $pdo->prepare(
+        'SELECT aid, doctors_name, appointment_date, location FROM appointments
+         WHERE uid = ? AND aid <> ?
+           AND appointment_date > ? - INTERVAL 60 MINUTE
+           AND appointment_date < ? + INTERVAL 60 MINUTE
+         ORDER BY appointment_date ASC, aid ASC'
+    );
+    $stmt->execute([$uid, $exceptAid, $when, $when]);
+    $nearby = $stmt->fetchAll();
+
+    $sameDoctor = mb_strtolower(trim($doctor));
+    $isDuplicate = false;
+    foreach ($nearby as &$row) {
+        $row['aid'] = (int)$row['aid'];
+        if ($row['appointment_date'] === $when && mb_strtolower(trim($row['doctors_name'])) === $sameDoctor) {
+            $isDuplicate = true;
+        }
+    }
+    unset($row);
+    return [$isDuplicate, $nearby];
+}
+
+// Stops with 409 when the appointment would clash (#B):
+//   exact duplicate -> always refused
+//   overlap         -> refused unless the user confirmed it (confirm_overlap=1, "Add Anyway")
+function stopOnConflict(PDO $pdo, int $uid, array $values, array $input, int $exceptAid = 0): void {
+    [$isDuplicate, $nearby] = findConflicts($pdo, $uid, $values['when'], $values['doctor'], $exceptAid);
+    if ($isDuplicate) {
+        fail(409, ['error' => 'You already have this appointment.']);
+    }
+    $confirmed = ($input['confirm_overlap'] ?? '') === '1';
+    if ($nearby && !$confirmed) {
+        fail(409, ['error' => 'This time is close to another appointment.', 'conflicts' => $nearby]);
+    }
+}
+
+// The ?aid=N in the URL, used by PUT and DELETE. Stops with 400 when it is missing or not a number.
 function aidFromUrl(): int {
     $aid = (string)($_GET['aid'] ?? '');
     if ($aid === '' || !ctype_digit($aid)) {
@@ -127,7 +168,24 @@ function rangeFromUrl(): ?array {
     return [$dates['from']->format('Y-m-d'), $dates['to']->format('Y-m-d')];
 }
 
+// The ?year=YYYY the calendar's Month/Year dropdowns send (#135), or null when it is missing.
+// Stops with 400 when it is not a 4-digit year from 2000 to 2100, or comes with from/to.
+function yearFromUrl(): ?int {
+    if (!isset($_GET['year'])) {
+        return null;
+    }
+    if (isset($_GET['from']) || isset($_GET['to'])) {
+        fail(400, ['error' => 'Use either year or from and to, not both.']);
+    }
+    $value = $_GET['year'];
+    if (!is_string($value) || !preg_match('/^\d{4}$/D', $value) || (int)$value < 2000 || (int)$value > 2100) {
+        fail(400, ['error' => 'year must be a year like 2027.']);
+    }
+    return (int)$value;
+}
+
 // Checked before any SQL, so a bad date never reaches the database
+$year = $method === 'GET' ? yearFromUrl() : null;
 $range = $method === 'GET' ? rangeFromUrl() : null;
 
 try {
@@ -156,37 +214,32 @@ try {
         }
     }
 
-    // ---------- GET ?action=notes&aid=N: notes for one appointment ----------
-    if ($method === 'GET' && ($_GET['action'] ?? '') === 'notes') {
-        $aid = aidFromUrl();
-        $stmt = $pdo->prepare('SELECT notes FROM appointments WHERE aid = ? AND uid = ?');
-        $stmt->execute([$aid, $uid]);
-        $appointment = $stmt->fetch();
-        if (!$appointment) {
-            fail(404, ['error' => 'Appointment not found.']);
-        }
-        echo json_encode(['notes' => $appointment['notes']]);
-        exit;
-    }
+    // ---------- GET with ?year=: which months of that year have appointments (#135) ----------
+    // For the calendar's Month/Year dropdowns: a dot on each month in "months", and the
+    // Year list reaches from first_year to last_year (both null when there are no appointments).
+    if ($method === 'GET' && $year !== null) {
+        $stmt = $pdo->prepare(
+            'SELECT DISTINCT MONTH(appointment_date) AS month FROM appointments
+             WHERE uid = ? AND appointment_date >= ? AND appointment_date < ? + INTERVAL 1 YEAR
+             ORDER BY month ASC'
+        );
+        $start = sprintf('%04d-01-01', $year);
+        $stmt->execute([$uid, $start, $start]);
+        $months = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
 
-    // ---------- POST ?action=notes&aid=N: update one appointment's notes ----------
-    if ($method === 'POST' && ($_GET['action'] ?? '') === 'notes') {
-        $aid = aidFromUrl();
-        $notes = $_POST['notes'] ?? null;
-        if (!is_string($notes) || !mb_check_encoding($notes, 'UTF-8')) {
-            fail(400, ['error' => 'A valid note is required.']);
-        }
-        // Match the textarea's JavaScript length limit, measured in UTF-16 code units.
-        if (strlen(mb_convert_encoding($notes, 'UTF-16LE', 'UTF-8')) > 2000) {
-            fail(400, ['error' => 'Notes cannot exceed 1,000 characters.']);
-        }
+        $stmt = $pdo->prepare(
+            'SELECT YEAR(MIN(appointment_date)) AS first_year, YEAR(MAX(appointment_date)) AS last_year
+             FROM appointments WHERE uid = ?'
+        );
+        $stmt->execute([$uid]);
+        $years = $stmt->fetch();
 
-        $stmt = $pdo->prepare('UPDATE appointments SET notes = ? WHERE aid = ? AND uid = ?');
-        $stmt->execute([$notes, $aid, $uid]);
-        if ($stmt->rowCount() === 0 && !findMine($pdo, $aid, $uid)) {
-            fail(404, ['error' => 'Appointment not found.']);
-        }
-        echo json_encode(['saved' => true]);
+        echo json_encode([
+            'year' => $year,
+            'months' => $months,
+            'first_year' => $years['first_year'] === null ? null : (int)$years['first_year'],
+            'last_year' => $years['last_year'] === null ? null : (int)$years['last_year'],
+        ]);
         exit;
     }
 
@@ -246,6 +299,7 @@ try {
         if ($errors) {
             fail(400, ['errors' => $errors]);
         }
+        stopOnConflict($pdo, $uid, $values, $_POST);
 
         $stmt = $pdo->prepare(
             'INSERT INTO appointments (uid, doctors_name, appointment_date, location, address)
@@ -263,7 +317,8 @@ try {
     // so the body is read and parsed by hand.
     if ($method === 'PUT') {
         $aid = aidFromUrl();
-        if (!findMine($pdo, $aid, $uid)) {
+        $current = findMine($pdo, $aid, $uid);
+        if (!$current) {
             // Not found OR someone else's: same answer as DELETE, so nobody can probe other users' ids
             fail(404, ['error' => 'Appointment not found.']);
         }
@@ -272,6 +327,11 @@ try {
         [$values, $errors] = checkAppointment($input, $pdo);
         if ($errors) {
             fail(400, ['errors' => $errors]);
+        }
+        // Only check again when the date or time changes (a new location shouldn't nag about an
+        // overlap the user already accepted), and never against the appointment itself
+        if ($values['when'] !== $current['appointment_date']) {
+            stopOnConflict($pdo, $uid, $values, $input, $aid);
         }
 
         $stmt = $pdo->prepare(

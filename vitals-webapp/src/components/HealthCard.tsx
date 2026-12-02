@@ -128,7 +128,7 @@ const HealthCard: React.FC<HealthCardProps> = ({
                 </span>
                 <div className="home-dashboard-card-details home-appointment-details">
                   <h3>{nextAppointment.doctors_name}</h3>
-                  {nextAppointment.notes && <p>{nextAppointment.notes}</p>}
+                  {/* {nextAppointment.notes && <p>{nextAppointment.notes}</p>} */}
                 </div>
                 <div className="home-dashboard-card-meta home-appointment-time">
                   <strong>{appointmentTime.date}</strong>

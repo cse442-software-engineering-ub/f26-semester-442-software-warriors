@@ -186,6 +186,7 @@
   color: #b8c4d6;
 }
 
+/* Appointment notes are deferred.
 .appointments-note-button {
   min-height: 34px;
   padding: 0 16px;
@@ -208,6 +209,7 @@
   outline: 3px solid #aec9f2;
   outline-offset: 2px;
 }
+*/
 
 /* Edit (pencil) and Remove side by side (#90) */
 .appointments-card-actions {
@@ -273,9 +275,10 @@
 }
 .appointments-calendar-header {
   display: flex;
+  flex-wrap: wrap; /* on very narrow phones the arrows move under the dropdowns */
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
 }
 .appointments-calendar-header h2 {
   margin: 0;
@@ -285,7 +288,34 @@
 }
 .appointments-calendar-arrows {
   display: flex;
+  flex-shrink: 0;
+  margin-left: auto;
   gap: 4px;
+}
+/* #136: Month and Year dropdowns in place of the month title */
+.appointments-calendar-pickers {
+  display: flex;
+  gap: 4px;
+}
+/* Never squeeze a dropdown: "November" and "2026" must always be readable */
+.appointments-calendar-select {
+  flex-shrink: 0;
+  padding: 6px 2px 6px 6px;
+  border: 2px solid #b8c4d6;
+  border-radius: 8px;
+  background: #fff;
+  color: #1a1a1a;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.appointments-calendar-select:hover {
+  border-color: var(--app-blue);
+}
+.appointments-calendar-select:focus-visible {
+  outline: 3px solid #aec9f2;
+  outline-offset: 1px;
 }
 .appointments-calendar-arrows button {
   display: grid;
@@ -695,10 +725,12 @@
   .appointments-card-when {
     flex: none;
   }
+  /*
   .appointments-note-button {
     align-self: flex-start;
     padding-inline: 10px;
   }
+  */
   .appointments-card-when strong {
     font-size: clamp(12px, 3.8vw, 16px);
     line-height: 1.3;
@@ -734,4 +766,55 @@
     padding-inline: 7px;
     font-size: clamp(12px, 3.5vw, 14px);
   }
+}
+
+/* #F: overlap warning in the New/Edit Appointment popup */
+.appointments-modal-warning {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 14px;
+}
+.appointments-modal-warning p {
+  margin: 0 0 6px;
+  font-weight: 700;
+}
+.appointments-modal-warning ul {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.appointments-modal-warning li + li {
+  margin-top: 2px;
+}
+.appointments-modal-warning-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.appointments-modal-warning .appointments-modal-submit {
+  min-height: 44px;
+  border-color: var(--app-blue);
+  font-size: 16px;
+}
+.appointments-modal-change {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 2px solid #78350f;
+  border-radius: 8px;
+  background: transparent;
+  color: #78350f;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.appointments-modal-change:focus-visible,
+.appointments-modal-warning .appointments-modal-submit:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
 }
