@@ -3,6 +3,7 @@ import React from "react";
 //if not you need to run "npm install react-router-dom" but its been done already so it shouldnt be needed normally
 import {useNavigate} from "react-router-dom";
 import VitalsLogo from "../assets/logo.png";
+import RegisterIcon from "../assets/register_page_icon.png";
 
 //overall landing page component that is displayed when the user first opens the app
 const LandingPage: React.FC = () => {
@@ -26,6 +27,12 @@ const LandingPage: React.FC = () => {
             {/*main content*/}
             <div className="flex-1 flex flex-col items-center justify-center px-6">
 
+
+                <img
+                    src={RegisterIcon}
+                    alt="Blood Pressure 120/80 updated today and Lisinopril (10mg): Taken at 8:00 AM"
+                    className="w-full max-w-[360px] h-auto object-contain mt-5 mb-10 md:mt-5 mb-10"
+                />
                 {/*logo and tagline*/}
                 <img 
                     src={VitalsLogo} 
@@ -57,6 +64,7 @@ const LandingPage: React.FC = () => {
                             Existing User
                     </button>
                 </div>
+                
             </div>
 
             {/*disclaimer at the bottom of the page*/}

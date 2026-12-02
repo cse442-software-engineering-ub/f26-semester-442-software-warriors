@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import AppLayout from "../components/AppLayout";
 import AddReadingModal from "../components/AddReadingModal";
 import { Link, useNavigate } from "react-router-dom";
-import { getAccount, getHomepage } from "../api";
+import { getAccount, getCaregivers, getHomepage, sendReading } from "../api";
 import type { AccountInfo, HomepageData } from "../api";
 import HealthCard from "../components/HealthCard";
 
@@ -30,7 +30,6 @@ const HomePage = () => {
     const loadHomepage = async () => {
       setIsLoading(true);
       setRequestError("");
-
       try {
         const [homepage, accountInfo] = await Promise.all([
           getHomepage(),
@@ -64,7 +63,9 @@ const HomePage = () => {
   const bp = data?.bp_reading ?? null;
   const medications = data?.medications ?? [];
   const appointment = data?.next_appointment ?? null;
-  const isCaregiver = account?.isCaregiver ?? Boolean(data?.caregiver_info);
+  const isCaregiver = account
+    ? account.isCaregiver && (account.viewMode ?? "caregiver") === "caregiver"
+    : Boolean(data?.caregiver_info);
   const canAddReading = !isLoading && data !== null && !isCaregiver;
 
   return (
@@ -136,7 +137,7 @@ const HomePage = () => {
                 className="mb-3 text-xl font-bold text-gray-900"
                 id="home-meds-title"
               >
-                Medication Schedule
+                Medication Schedule For Today
               </h2>
               <Link className="home-see-all" to="/medications">
                 See all
@@ -170,7 +171,7 @@ const HomePage = () => {
               See all
             </Link>
           </div>
-          <HealthCard 
+          <HealthCard
             isLoading={isLoading}
             type="AppointmentCard"
             emptyString="No appointments."
@@ -179,15 +180,42 @@ const HomePage = () => {
         </section>
         </div>
       </div>
+
       {canAddReading && isAddingReading && (
         <AddReadingModal
           onClose={() => setIsAddingReading(false)}
-          onSaved={(reading) => {
+          onSaved={async (reading) => {
             setIsAddingReading(false);
-            setSavedMessage(
-              `Reading saved: ${reading.systolic}/${reading.diastolic} mmHg, pulse ${reading.pulse}.`,
-            );
-            setReloadCount((count) => count + 1); // reload so "Last Reading" shows the new one
+            setReloadCount((count) => count + 1);
+
+            try {
+              const caregivers = await getCaregivers();
+              const hasAcceptedCaregiver = caregivers.some(
+                (caregiver) => caregiver.status === "accepted",
+              );
+
+              if (!hasAcceptedCaregiver) {
+                setSavedMessage(
+                  `Reading saved: ${reading.systolic}/${reading.diastolic} mmHg, pulse ${reading.pulse}.`,
+                );
+                return;
+              }
+
+              await sendReading(reading.rid);
+
+              setSavedMessage(
+                `Reading saved and sent to your caregiver: ${reading.systolic}/${reading.diastolic} mmHg, pulse ${reading.pulse}.`,
+              );
+            } catch (error: unknown) {
+              if (isUnauthorized(error)) {
+                navigate("/login", { replace: true });
+                return;
+              }
+
+              setSavedMessage(
+                `Reading saved: ${reading.systolic}/${reading.diastolic} mmHg, pulse ${reading.pulse}.`,
+              );
+            }
           }}
         />
       )}

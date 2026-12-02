@@ -32,13 +32,23 @@ export interface RegisterGeneralError {
   error: string;
 }
 
+export type ViewingMode = "personal" | "caregiver";
+
+export interface CaregiverPermissions {
+  can_edit_medications: boolean;
+  can_edit_appointments: boolean;
+  can_view_medication_history: boolean;
+}
+
 export interface AccountInfo {
+  viewMode: ViewingMode;
   id: number;
   name: string;
   phone: string;
   email: string;
   isCaregiver: boolean;
   relatedPersonName: string | null;
+  permissions?: CaregiverPermissions | null;
 }
 
 export type AccountUpdate = Pick<AccountInfo, "name" | "phone" | "email">;
@@ -63,6 +73,8 @@ async function settingsRequest<T>(
           ? data.error
           : "Something went wrong. Please try again later.",
       errors: data?.errors,
+      // 409 from appointments.php: the appointments the chosen time is close to (#F)
+      conflicts: Array.isArray(data?.conflicts) ? data.conflicts : undefined,
     };
   }
 
@@ -82,6 +94,25 @@ async function settingsRequest<T>(
 
 export async function getAccount(): Promise<AccountInfo> {
   return settingsRequest<AccountInfo>("account.php");
+}
+
+// Update the active view in the PHP session; only caregiver accounts can switch.
+export async function setViewingMode(viewMode: ViewingMode): Promise<void> {
+  await settingsRequest("view_mode.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ viewMode }),
+  });
+}
+
+export async function updateCaregiverPermissions(
+  permissions: CaregiverPermissions,
+): Promise<void> {
+  await settingsRequest("update_permissions.php", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(permissions),
+  });
 }
 
 export async function updateAccount(
@@ -376,7 +407,89 @@ export async function addReading(input: ReadingInput): Promise<SavedReading> {
   return reading as SavedReading;
 }
 
+// Send a newly created blood pressure reading to the patient's accepted caregivers
+export async function sendReading(readingId: number): Promise<void> {
+  const response = await fetch(`${API_BASE}/send_reading.php`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    credentials: "include",
+    body: JSON.stringify({
+      reading_id: readingId,
+    }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || data?.success !== true) {
+    throw {
+      status: response.status,
+      error:
+        typeof data?.error === "string"
+          ? data.error
+          : "Reading could not be sent.",
+    };
+  }
+}
+
+// Edit a reading (PUT readings.php?rid=N, same fields as Add)
+// 200 {"reading": {...}}            -> saved; the server recalculates the status
+// 400 {"errors": {field: message}}  -> show each message under its box
+// 403 caregiver, 404 not this patient's reading
+export async function updateReading(
+  rid: number,
+  input: ReadingInput,
+): Promise<SavedReading> {
+  const params = new URLSearchParams();
+  params.append("systolic", input.systolic.trim());
+  params.append("diastolic", input.diastolic.trim());
+  params.append("pulse", input.pulse.trim());
+
+  const response = await fetch(`${API_BASE}/readings.php?rid=${rid}`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+    },
+    credentials: "include",
+    body: params.toString(),
+  });
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || !data?.reading) {
+    throw {
+      status: response.status,
+      error:
+        typeof data?.error === "string"
+          ? data.error
+          : "Could not update your reading. Please try again.",
+      errors: data?.errors,
+    };
+  }
+  return data.reading as SavedReading;
+}
+
+// Delete a reading (DELETE readings.php?rid=N) -> 200 {"deleted": true}
+export async function deleteReading(rid: number): Promise<void> {
+  const response = await fetch(`${API_BASE}/readings.php?rid=${rid}`, {
+    method: "DELETE",
+    credentials: "include",
+  });
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok || data?.deleted !== true) {
+    throw {
+      status: response.status,
+      error:
+        typeof data?.error === "string"
+          ? data.error
+          : "Could not remove your reading. Please try again.",
+    };
+  }
+}
+
 export interface JournalReading {
+  rid?: number;
   systolic: number;
   diastolic: number;
   pulse?: number;
@@ -418,8 +531,13 @@ const normalizeJournalAverages = (value: unknown): JournalAverages | null => {
   };
 };
 
-export async function getJournal(): Promise<JournalData> {
-  const response = await fetch(`${API_BASE}/health_journal.php`, {
+// Ranges the trend chart can ask health_journal.php for (#105).
+export type JournalRange = 7 | 30 | 90;
+
+// No range = every reading. With a range, only that many days back, and the averages cover the same days.
+export async function getJournal(days?: JournalRange): Promise<JournalData> {
+  const query = days === undefined ? "" : `?days=${days}`;
+  const response = await fetch(`${API_BASE}/health_journal.php${query}`, {
     credentials: "include",
   });
   const data = await response.json().catch(() => ({}));
@@ -446,9 +564,13 @@ export async function getJournal(): Promise<JournalData> {
 
   const readings: JournalReading[] = (rawReadings ?? []).map(
     (reading: Record<string, unknown>) => ({
+      ...(reading.rid !== undefined ? { rid: Number(reading.rid) } : {}),
       systolic: Number(reading.systolic),
       diastolic: Number(reading.diastolic),
-      ...(reading.pulse !== undefined ? { pulse: Number(reading.pulse) } : {}),
+      // A reading saved without a pulse comes back as null; keep it empty instead of showing 0.
+      ...(reading.pulse !== undefined && reading.pulse !== null
+        ? { pulse: Number(reading.pulse) }
+        : {}),
       status: String(reading.status ?? ""),
       date_time: String(reading.date_time ?? reading.recorded_at ?? ""),
     }),
@@ -481,21 +603,43 @@ export interface MedicationRecord {
   mid: number;
   medication_name: string;
   dosage: string;
-  time: string; // raw TIME value, e.g. "08:00:00"
+  time: string | null; // raw TIME value, e.g. "08:00:00"
   days: string; // comma separated weekdays, empty for as-needed medications
   status: "active" | "inactive";
   as_needed: boolean;
+  taken_at: string | null; // today's taken timestamp, when the medication was taken
+  taken_count?: number; // number of doses taken today, for as-needed medications
+}
+
+export interface MedicationHistoryRecord {
+  medication_name: string;
+  dosage: string;
+  scheduled_time: string | null;
+  taken_at: string;
+}
+
+export interface MedicationsResponse {
+  medications: MedicationRecord[];
+  history?: MedicationHistoryRecord[] | null;
 }
 
 // Fields sent when adding or editing a medication
-export type MedicationInput = Omit<MedicationRecord, "mid">;
+export type MedicationInput = Omit<MedicationRecord, "mid" | "taken_at" | "taken_count" | "time"> & {
+  time: string;
+};
 
 // GET medications.php -> { success: true, medications: [...] } (401 when not logged in)
 export async function getMedications(): Promise<MedicationRecord[]> {
-  const data = await settingsRequest<{ medications?: MedicationRecord[] }>(
-    "medications.php",
-  );
+  const data = await settingsRequest<MedicationsResponse>("medications.php");
   return data.medications ?? [];
+}
+
+export async function getMedicationsWithHistory(): Promise<MedicationsResponse> {
+  const data = await settingsRequest<MedicationsResponse>("medications.php");
+  return {
+    medications: data.medications ?? [],
+    history: data.history,
+  };
 }
 
 // POST medications.php (form-data) -> 201 { success: true, mid }
@@ -517,7 +661,7 @@ export async function addMedication(input: MedicationInput): Promise<number> {
 
 // PUT medications.php (raw JSON) -> { success: true }
 export async function updateMedication(
-  medication: MedicationRecord,
+  medication: Omit<MedicationRecord, "taken_at">,
 ): Promise<void> {
   await settingsRequest("medications.php", {
     method: "PUT",
@@ -533,6 +677,31 @@ export async function deleteMedication(mid: number): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mid }),
   });
+}
+
+// POST medication_taken.php (form-data) -> { success: true, taken_at }
+export async function markMedicationTaken(
+  mid: number,
+): Promise<{ taken_at: string; taken_count?: number }> {
+  const form = new FormData();
+  form.append("mid", String(mid));
+
+  const data = await settingsRequest<{ taken_at?: string; taken_count?: number }>("medication_taken.php", {
+    method: "POST",
+    body: form,
+  });
+
+  if (typeof data.taken_at !== "string" || !data.taken_at) {
+    throw {
+      status: 500,
+      error: "Something went wrong. Please try again later.",
+    };
+  }
+
+  return {
+    taken_at: data.taken_at,
+    taken_count: typeof data.taken_count === "number" ? data.taken_count : undefined,
+  };
 }
 
 // ---------- Caregivers ----------
@@ -606,6 +775,7 @@ export interface AppointmentRecord {
   appointment_date: string;
   location: string | null;
   address: string | null;
+  notes?: string | null;
 }
 
 // What the New Appointment popup sends (every box is text, the server checks it)
@@ -619,19 +789,84 @@ export interface AppointmentInput {
   address: string;
 }
 
-// GET appointments.php -> 200 { appointments: [...] }, soonest first (401 when not logged in)
-export async function getAppointments(): Promise<AppointmentRecord[]> {
+export interface AllAppointmentsResponse {
+  appointments: AppointmentRecord[];
+  past_appointments: AppointmentRecord[];
+}
+
+export async function getAllAppointments(): Promise<AllAppointmentsResponse> {
+  const data = await settingsRequest<{
+    appointments?: AppointmentRecord[];
+    past_appointments?: AppointmentRecord[];
+  }>("appointments.php");
+  return {
+    appointments: data.appointments ?? [],
+    past_appointments: data.past_appointments ?? [],
+  };
+}
+
+export async function saveAppointmentNotes(
+  aid: number,
+  notes: string,
+): Promise<void> {
+  const data = await settingsRequest<{ success?: boolean }>(
+    "appointments.php?action=notes",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      },
+      body: new URLSearchParams({ aid: String(aid), notes }).toString(),
+    },
+  );
+  if (data.success !== true) {
+    throw new Error("The server did not confirm that the notes were saved.");
+  }
+}
+
+// GET appointments.php?from=YYYY-MM-DD&to=YYYY-MM-DD (#132): every appointment on those days,
+// past or upcoming, soonest first. The calendar uses it for its dots (#133).
+export async function getAppointmentsInRange(
+  from: string,
+  to: string,
+): Promise<AppointmentRecord[]> {
   const data = await settingsRequest<{ appointments?: AppointmentRecord[] }>(
-    "appointments.php",
+    `appointments.php?from=${from}&to=${to}`,
   );
   return data.appointments ?? [];
+}
+
+// GET appointments.php?year=YYYY (#135): which months of that year have appointments, and the
+// first and last year with any appointment (null when there are none). For the calendar's
+// Month/Year dropdowns (#136).
+export type AppointmentMonths = {
+  year: number;
+  months: number[];
+  first_year: number | null;
+  last_year: number | null;
+};
+
+export async function getAppointmentMonths(
+  year: number,
+): Promise<AppointmentMonths> {
+  return settingsRequest<AppointmentMonths>(`appointments.php?year=${year}`);
 }
 
 // POST appointments.php (form fields)
 // 201 { appointment: {...} }          -> saved, returns the new row
 // 400 { errors: { field: message } }  -> show each message under its box
+// 409 from POST/PUT appointments.php (#B): an exact duplicate has only "error"; an overlap
+// also lists the appointments it clashes with. Sending confirmOverlap saves it anyway.
+export type AppointmentConflict = {
+  aid: number;
+  doctors_name: string;
+  appointment_date: string;
+  location: string | null;
+};
+
 export async function addAppointment(
   input: AppointmentInput,
+  confirmOverlap = false,
 ): Promise<AppointmentRecord> {
   //const params = new URLSearchParams();
   //for (const [key, value] of Object.entries(input)) {
@@ -646,7 +881,7 @@ export async function addAppointment(
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
       },
       //body: params.toString(),
-      body: appointmentFormBody(input),
+      body: appointmentFormBody(input, confirmOverlap),
     },
   );
   return data.appointment;
@@ -659,6 +894,7 @@ export async function addAppointment(
 export async function updateAppointment(
   aid: number,
   input: AppointmentInput,
+  confirmOverlap = false,
 ): Promise<AppointmentRecord> {
   const data = await settingsRequest<{ appointment: AppointmentRecord }>(
     `appointments.php?aid=${aid}`,
@@ -667,23 +903,62 @@ export async function updateAppointment(
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
       },
-      body: appointmentFormBody(input),
+      body: appointmentFormBody(input, confirmOverlap),
     },
   );
   return data.appointment;
 }
 
 // The 7 popup boxes as "doctor_name=...&month=..." (trimmed), for POST and PUT
-function appointmentFormBody(input: AppointmentInput): string {
+function appointmentFormBody(
+  input: AppointmentInput,
+  confirmOverlap = false,
+): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(input)) {
     params.append(key, value.trim());
   }
+  // "Add Anyway" / "Save Anyway" after an overlap warning (#B)
+  if (confirmOverlap) params.append("confirm_overlap", "1");
   return params.toString();
 }
 // DELETE appointments.php?aid=N -> 200 { deleted: true }, 404 when it is not yours or not found
 export async function removeAppointment(aid: number): Promise<void> {
   await settingsRequest<{ deleted: true }>(`appointments.php?aid=${aid}`, {
     method: "DELETE",
+  });
+}
+
+// Notification preferences (notifications.php)
+// GET -> { email_notifications: 0|1, message_frequency: string, frequency_options: {...} }
+export interface NotificationPreferences {
+  emailNotifications: boolean;
+  messageFrequency: string;
+}
+
+export async function getNotificationPreferences(): Promise<NotificationPreferences> {
+  const data = await settingsRequest<{
+    email_notifications?: number | boolean;
+    message_frequency?: string;
+  }>("notifications.php");
+
+  return {
+    emailNotifications: Boolean(Number(data.email_notifications)),
+    messageFrequency: data.message_frequency ?? "none",
+  };
+}
+
+export async function updateNotificationPreferences(
+  prefs: NotificationPreferences,
+): Promise<void> {
+  await settingsRequest("notifications.php", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+    },
+    body: new URLSearchParams({
+      email_notifications: prefs.emailNotifications ? "1" : "0",
+      message_frequency: prefs.messageFrequency,
+    }).toString(),
   });
 }

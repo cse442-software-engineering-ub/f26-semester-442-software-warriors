@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import AppLayout from "../components/AppLayout";
-import { addMedication as addMedicationRequest, deleteMedication, getAccount, getMedications, updateMedication } from "../api";
-import type { MedicationRecord } from "../api";
+import { addMedication as addMedicationRequest, deleteMedication, getAccount, getMedicationsWithHistory, markMedicationTaken, updateMedication } from "../api";
+import type { CaregiverPermissions, MedicationHistoryRecord, MedicationRecord } from "../api";
 import "./MedicationsPage.css";
 
 const isUnauthorized = (error: unknown) =>
@@ -22,6 +22,53 @@ const formatTime = (time: string) => {
   return `${hour % 12 || 12}:${minutes} ${period}`;
 };
 
+const formatTakenAt = (takenAt: string) => {
+  const time = takenAt.includes(" ") ? takenAt.split(" ")[1] : takenAt;
+  return formatTime(time);
+};
+
+const formatHistoryTime = (takenAt: string) => {
+  const time = takenAt.includes(" ") ? takenAt.split(" ")[1] : takenAt;
+  const [hours, minutes] = time.split(":");
+  const hour = Number(hours);
+  return `${String(hour % 12 || 12).padStart(2, "0")}:${minutes} ${hour >= 12 ? "PM" : "AM"}`;
+};
+
+type HistoryTiming = "on-time" | "early" | "late";
+
+const getHistoryTiming = (
+  item: MedicationHistoryRecord,
+): HistoryTiming | null => {
+  if (!item.scheduled_time) return null;
+
+  const takenTime = item.taken_at.split(" ")[1];
+  if (!takenTime) return null;
+
+  const toMinutes = (time: string) => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(time);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]) + Number(match[3] ?? 0) / 60;
+  };
+  const takenMinutes = toMinutes(takenTime);
+  const scheduledMinutes = toMinutes(item.scheduled_time);
+  if (takenMinutes === null || scheduledMinutes === null) return null;
+
+  let difference = takenMinutes - scheduledMinutes;
+  if (difference > 12 * 60) difference -= 24 * 60;
+  if (difference < -12 * 60) difference += 24 * 60;
+  if (difference < -60) return "early";
+  if (difference > 60) return "late";
+  return "on-time";
+};
+
+const HistoryTimingTag = ({ item }: { item: MedicationHistoryRecord }) => {
+  const timing = getHistoryTiming(item);
+  if (!timing) return null;
+
+  const label = timing === "on-time" ? "On time" : timing === "early" ? "Early" : "Late";
+  return <span className={`medication-history-timing medication-history-timing-${timing}`}>{label}</span>;
+};
+
 // "Monday,Tuesday" -> "Mon, Tue"
 const formatDays = (days: string) =>
   days
@@ -30,6 +77,31 @@ const formatDays = (days: string) =>
     .join(", ");
 
 const weekDays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+// Read the backend's optional taken_at without changing the shared type; absence is not null.
+type MedicationWithTakenAt = MedicationRecord & { taken_at?: string | null };
+
+// Check today's schedule and taken_at without storing a separate missed status.
+const isMedicationMissed = (medication: MedicationWithTakenAt, now: Date) => {
+  if (medication.status !== "active" || medication.as_needed || medication.taken_at !== null) {
+    return false;
+  }
+
+  const today = weekDays[(now.getDay() + 6) % 7]; 
+  const scheduledDays = medication.days.split(",").map((day) => day.trim());
+  if (!scheduledDays.includes(today)) return false;
+
+  if (!medication.time) return false;
+  const timeParts = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(medication.time);
+  if (!timeParts) return false;
+
+  const hours = Number(timeParts[1]);
+  const minutes = Number(timeParts[2]);
+  const seconds = Number(timeParts[3] ?? 0);
+  const scheduledTime = new Date(now);
+  scheduledTime.setHours(hours, minutes, seconds, 0);
+  return now.getTime() > scheduledTime.getTime();
+};
 
 type DayOption = "all" | "weekdays" | "custom";
 
@@ -118,7 +190,23 @@ const statusOptions: { value: MedicationRecord["status"]; label: string }[] = [
 ];
 const maxDoseLength = 15;
 
-const MedicationCard = ({ medication, onEdit, onRemove }: { medication: MedicationRecord; onEdit: (medication: MedicationRecord) => void; onRemove: (medication: MedicationRecord) => void }) => (
+const MedicationCard = ({
+  medication,
+  missed,
+  isTaking,
+  canEdit,
+  onEdit,
+  onRemove,
+  onTake,
+}: {
+  medication: MedicationRecord;
+  missed: boolean;
+  isTaking: boolean;
+  canEdit: boolean;
+  onEdit: (medication: MedicationRecord) => void;
+  onRemove: (medication: MedicationRecord) => void;
+  onTake: (medication: MedicationRecord) => void;
+}) => (
   <article className="home-card home-medication-card medications-card">
     <div className="medications-main">
       <span className="home-medication-icon grid place-items-center rounded-lg bg-blue-800 text-white" aria-hidden="true">
@@ -155,61 +243,109 @@ const MedicationCard = ({ medication, onEdit, onRemove }: { medication: Medicati
             <span>DAYS: <strong>{formatDays(medication.days)}</strong></span>
           </div>
         )}
+        {missed && <span className="home-status-badge medications-status medications-status-missed">MISSED TODAY</span>}
       </div>
     )}
 
     <div className="medications-controls">
-      <span className={`home-status-badge medications-status medications-status-${medication.status.replace(" ", "-")}`}>
-        {medication.status}
-      </span>
-      {medication.as_needed && <span className="home-status-badge medications-status medications-status-as-needed">as needed</span>}
-      <div className="medications-actions">
-        <button className="medications-edit-button" type="button" aria-label={`Edit ${medication.medication_name}`} onClick={() => onEdit(medication)}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6" />
-            <path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" />
-          </svg>
-        </button>
-        <button className="medications-remove-button" type="button" onClick={() => onRemove(medication)}>Remove</button>
+      <div className="medications-badges">
+        <span className={`home-status-badge medications-status medications-status-${medication.status.replace(" ", "-")}`}>
+          {medication.status}
+        </span>
+        {medication.as_needed && <span className="home-status-badge medications-status medications-status-as-needed">as needed</span>}
       </div>
+      <div className="medications-take-area">
+        {medication.status === "active" && medication.as_needed && Boolean(medication.taken_count) && (
+          <div className="medications-taken medications-taken-count" aria-label={`Taken ${medication.taken_count} ${medication.taken_count === 1 ? "time" : "times"} today`}>
+            Taken {medication.taken_count} {medication.taken_count === 1 ? "time" : "times"} today
+          </div>
+        )}
+        {medication.status === "active" && !medication.as_needed && medication.taken_at && (
+          <div className="medications-taken" aria-label={`Taken at ${formatTakenAt(medication.taken_at)}`}>
+            <span className="medications-checkmark" aria-hidden="true">✓</span>
+            <span>Taken at {formatTakenAt(medication.taken_at)}</span>
+          </div>
+        )}
+        {medication.status === "active" && (medication.as_needed || !medication.taken_at) && (
+          <button
+            className="medications-take-button"
+            type="button"
+            disabled={isTaking}
+            onClick={() => onTake(medication)}
+          >
+            {isTaking ? "Saving..." : "Mark as taken"}
+          </button>
+        )}
+      </div>
+      {canEdit && (
+        <div className="medications-actions">
+          <button className="medications-edit-button" type="button" aria-label={`Edit ${medication.medication_name}`} onClick={() => onEdit(medication)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6" />
+              <path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4Z" />
+            </svg>
+          </button>
+          <button className="medications-remove-button" type="button" onClick={() => onRemove(medication)}>Remove</button>
+        </div>
+      )}
     </div>
   </article>
 );
 
 const MedicationsPage = () => {
   const navigate = useNavigate();
-  const [medications, setMedications] = useState<MedicationRecord[]>([]);
+  // Keep taken_at for the missed check and freeze the comparison time until the next medication load.
+  const [medications, setMedications] = useState<MedicationWithTakenAt[]>([]);
+  const [now, setNow] = useState(() => new Date());
   const [isLoading, setIsLoading] = useState(true);
   const [requestError, setRequestError] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
   const [saveError, setSaveError] = useState("");
+  const [takenError, setTakenError] = useState("");
+  const [takingMid, setTakingMid] = useState<number | null>(null);
+  const takingMids = useRef(new Set<number>());
   const [isSaving, setIsSaving] = useState(false);
   const [toRemove, setToRemove] = useState<MedicationRecord | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
 
   const [accountName, setAccountName] = useState("");
   const [isCaregiver, setIsCaregiver] = useState(false);
+  const [isCaregiverAccount, setIsCaregiverAccount] = useState(false);
+  const [isAccountLoaded, setIsAccountLoaded] = useState(false);
   const [patientName, setPatientName] = useState<string | null>(null);
+  const [permissions, setPermissions] = useState<CaregiverPermissions | null>(null);
+  const [history, setHistory] = useState<MedicationHistoryRecord[] | null>(null);
 
   useEffect(() => {
     getAccount()
       .then((account) => {
         setAccountName(account.name ?? "");
-        setIsCaregiver(account.isCaregiver);
+        setIsCaregiver(
+          account.isCaregiver && (account.viewMode ?? "caregiver") === "caregiver",
+        );
+        setIsCaregiverAccount(account.isCaregiver);
         setPatientName(
           account.relatedPersonName?.trim().split(/\s+/)[0] || null,
         );
+        setPermissions(account.permissions ?? null);
       })
       .catch((error: unknown) => {
         if (isUnauthorized(error)) navigate("/login", { replace: true });
-      });
+      })
+      .finally(() => setIsAccountLoaded(true));
   }, [navigate]);
 
   // Load the user's medications, and again whenever reloadCount changes
   useEffect(() => {
-    getMedications()
-      .then((list) => {
+    getMedicationsWithHistory()
+      .then(({ medications: list, history: medicationHistory }) => {
+        // Report missing taken_at rather than guessing, and compare the response against its load time.
+        if (list.some((medication: MedicationWithTakenAt) => medication.taken_at === undefined)) {
+          console.error("Missed medication tags require taken_at from the server.");
+        }
         setMedications(list);
+        setHistory(medicationHistory ?? null);
+        setNow(new Date());
         setRequestError("");
       })
       .catch((error: unknown) => {
@@ -246,6 +382,42 @@ const MedicationsPage = () => {
     }
   };
 
+  const takeMedication = async (medication: MedicationRecord) => {
+    if (
+      medication.status !== "active" ||
+      (!medication.as_needed && medication.taken_at) ||
+      takingMids.current.has(medication.mid)
+    ) return;
+
+    takingMids.current.add(medication.mid);
+    setTakingMid(medication.mid);
+    setTakenError("");
+    try {
+      const { taken_at, taken_count } = await markMedicationTaken(medication.mid);
+      setMedications((current) =>
+        current.map((item) => item.mid === medication.mid
+          ? {
+              ...item,
+              taken_at: item.as_needed ? item.taken_at : taken_at,
+              taken_count: item.as_needed
+                ? (taken_count ?? (item.taken_count ?? 0) + 1)
+                : item.taken_count,
+            }
+          : item),
+      );
+      setReloadCount((count) => count + 1);
+    } catch (error: unknown) {
+      if (isUnauthorized(error)) {
+        navigate("/login", { replace: true });
+        return;
+      }
+      setTakenError("Something went wrong. Please try again.");
+    } finally {
+      takingMids.current.delete(medication.mid);
+      setTakingMid(null);
+    }
+  };
+
   const [isAdding, setIsAdding] = useState(false);
 
   // Filter: statusFilter/scheduleFilter are what the list shows. The modal edits the drafts,
@@ -260,6 +432,20 @@ const MedicationsPage = () => {
       statusFilter.includes(medication.status) &&
       scheduleFilter.includes(medication.as_needed ? "as needed" : "scheduled"),
   );
+  const isPatientWithCaregiver = !isCaregiverAccount;
+  const canEditMedications =
+    isAccountLoaded &&
+    (!isPatientWithCaregiver || permissions?.can_edit_medications !== false);
+  const canViewMedicationHistory =
+    isAccountLoaded &&
+    (!isPatientWithCaregiver || permissions?.can_view_medication_history !== false);
+
+  const formatHistoryDate = (takenAt: string) => {
+    const datePart = takenAt.split(" ")[0];
+    const [year, month, day] = datePart.split("-").map(Number);
+    const date = new Date(year, month - 1, day);
+    return date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  };
 
   const openFilterModal = () => {
     setStatusDraft(statusFilter);
@@ -417,10 +603,13 @@ const MedicationsPage = () => {
 
       <div className="medications-toolbar">
         <button className="medications-filter-button" type="button" aria-pressed={statusFilter.length < statusOptions.length || scheduleFilter.length < scheduleOptions.length} onClick={openFilterModal}>Filter</button>
-        <button className="medications-add-button" type="button" onClick={openAddModal}>
-          <span aria-hidden="true">+</span> Add Medication
-        </button>
+        {canEditMedications && (
+          <button className="medications-add-button" type="button" onClick={openAddModal}>
+            <span aria-hidden="true">+</span> Add Medication
+          </button>
+        )}
       </div>
+      {takenError && <p className="medications-taken-error" role="alert">{takenError}</p>}
 
       <section className="medications-list" aria-label="Your medications" aria-busy={isRemoving}>
         {isLoading && <p className="home-empty">Loading...</p>}
@@ -431,10 +620,65 @@ const MedicationsPage = () => {
         {!isLoading && !requestError && medications.length > 0 && visibleMedications.length === 0 && (
           <p className="home-empty">No medications match the selected filter.</p>
         )}
+        {/* Calculate each badge from the loaded data and shared comparison time. */}
         {visibleMedications.map((medication) => (
-          <MedicationCard key={medication.mid} medication={medication} onEdit={openEditModal} onRemove={askToRemove} />
+          <MedicationCard
+            key={medication.mid}
+            medication={medication}
+            missed={isMedicationMissed(medication, now)}
+            isTaking={takingMid === medication.mid}
+            canEdit={canEditMedications}
+            onEdit={openEditModal}
+            onRemove={askToRemove}
+            onTake={takeMedication}
+          />
         ))}
       </section>
+      {canViewMedicationHistory && (
+        <section className="medication-history-section" aria-labelledby="medication-history-title">
+          <h2 id="medication-history-title" className="medication-history-title">Medication History</h2>
+          <div className="home-card medication-history-log">
+            {!history?.length ? (
+              <p className="home-empty">No medication history yet.</p>
+            ) : (
+              <>
+                <div className="medication-history-table-wrap">
+                  <table className="medication-history-table">
+                    <thead>
+                      <tr><th scope="col">Medication</th><th scope="col">Dosage</th><th scope="col">Date and time</th><th scope="col">Timing</th></tr>
+                    </thead>
+                    <tbody>
+                      {history.map((item, index) => (
+                        <tr key={`${item.taken_at}-${item.medication_name}-${index}`}>
+                          <td>{item.medication_name}</td>
+                          <td>{item.dosage}</td>
+                          <td>{formatHistoryDate(item.taken_at)}, {formatHistoryTime(item.taken_at)}</td>
+                          <td><HistoryTimingTag item={item} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="medication-history-mobile">
+                  {history.map((item, index) => (
+                    <article className="medication-history-mobile-card" key={`${item.taken_at}-${item.medication_name}-${index}`}>
+                      <strong className="medication-history-mobile-name">{item.medication_name}</strong>
+                      <div className="medication-history-mobile-details">
+                        <span>{item.dosage}<small>Dosage</small></span>
+                        <span>
+                          {formatHistoryDate(item.taken_at)}, {formatHistoryTime(item.taken_at)}
+                          <small>Date &amp; Time</small>
+                        </span>
+                        <HistoryTimingTag item={item} />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+      )}
     </div>
 
     {toRemove && (

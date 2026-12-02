@@ -19,7 +19,7 @@
 }
 .settings-intro { max-width: 680px; margin: 10px 0 0; color: #666; font-size: 14px; line-height: 1.5; }
 .settings-panel {
-  padding: 23px 25px 0;
+  padding: 23px 25px;
   border-radius: 15px;
   background: #eaf3fb;
   box-shadow: 0 2px 5px rgb(22 59 162 / 8%);
@@ -97,6 +97,109 @@
 .settings-security-row { grid-row: 1; }
 .settings-preference-row h2 { margin: 0; }
 .settings-preference-row p { margin: 5px 0 0; color: #666; font-size: 14px; line-height: 1.45; }
+
+.settings-permissions-row > div { width: 100%; }
+.settings-permissions-panel { margin-top: 20px; }
+.settings-permissions-panel .settings-permissions-row {
+  width: calc((100% - clamp(1rem, 3vw, 2rem)) / 2);
+}
+.settings-permissions-panel .settings-permissions-row h2 {
+  margin: 0;
+  color: #163ba2;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+.settings-permission-list { display: grid; gap: 8px; margin-top: 12px; }
+.settings-permission-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #d2deed;
+  border-radius: 9px;
+  background: #fff;
+  color: #24334a;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-permission-label { display: inline-flex; min-width: 0; align-items: center; gap: 8px; }
+.settings-permission-info { position: relative; display: inline-flex; flex: 0 0 auto; }
+.settings-permission-info-button {
+  display: grid;
+  width: 19px;
+  height: 19px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #163ba2;
+  border-radius: 50%;
+  background: #fff;
+  color: #163ba2;
+  cursor: help;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1;
+}
+.settings-permission-info-button:focus-visible { outline: 3px solid #163ba2; outline-offset: 2px; }
+.settings-permission-tooltip {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  left: 0;
+  width: min(280px, calc(100vw - 48px));
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #12348f;
+  border-radius: 8px;
+  background: #163ba2;
+  color: #fff;
+  box-shadow: 0 6px 16px rgb(15 23 42 / 20%);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-3px);
+  visibility: hidden;
+  transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+}
+.settings-permission-info-button:hover + .settings-permission-tooltip,
+.settings-permission-info-button:focus-visible + .settings-permission-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+}
+.settings-permission-switch {
+  display: inline-flex;
+  flex: 0 0 auto;
+  width: 92px;
+  height: 36px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  border: 1px solid #aebbd0;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #374151;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.settings-permission-switch[aria-checked="true"] { border-color: #163ba2; background: #163ba2; color: #fff; }
+.settings-permission-switch:focus-visible { outline: 3px solid #163ba2; outline-offset: 3px; }
+.settings-permission-switch-knob { width: 20px; height: 20px; flex: 0 0 auto; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / 25%); }
+.settings-permission-switch[aria-checked="true"] .settings-permission-switch-knob { order: 1; }
+.settings-permission-switch-state { text-align: center; }
+.settings-permissions-save { width: 100%; box-sizing: border-box; margin-top: 12px; }
+.settings-permissions-success, .settings-permissions-error { margin-top: 9px !important; font-weight: 600; }
+.settings-permissions-success { color: #1b6b32 !important; }
+.settings-permissions-error { color: #b42318 !important; }
 
 .settings-change-password { margin-top: 7px; }
 /*
@@ -178,11 +281,16 @@
 .settings-delete-confirm { min-height: 52px; min-width: 180px; border-color: #fff; background: #fef2f2; color: #991b1b; font-size: 18px; font-weight: 700; }
 .settings-delete-confirm:hover { background: #fee2e2; }
 @media (max-width: 680px) {
-  .settings-content { padding-bottom: 110px; }
+  .app-layout:has(> .app-layout-main > .settings-content) > .app-sidebar {
+    right: auto;
+    width: 100vw;
+  }
+
   .settings-page-heading { margin-bottom: 20px; }
   .settings-page-heading h1 { font-size: clamp(27px, 7.2vw, 32px); }
   .settings-intro { font-size: 14px; }
-  .settings-panel { padding: 20px 16px 1px; }
+  .settings-panel { padding: 20px 16px; }
+  .settings-permissions-panel .settings-permissions-row { width: 100%; }
   .settings-card { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .settings-profile-column { grid-column: 1; grid-row: 1; }
   .settings-account-actions-column { grid-column: 1; grid-row: 2; gap: 14px; }
@@ -201,7 +309,7 @@
   .settings-security-row .settings-change-password { width: 100%; margin-top: 0; }
   .settings-change-password { margin-top: 0; }
   .settings-card-footer { align-items: stretch; flex-direction: column; gap: 9px; margin: 25px 0 16px; padding: 0; }
-  .settings-danger-card { align-items: stretch; gap: 8px; margin: 0 0 18px; }
+  .settings-danger-card { align-items: stretch; gap: 8px; margin: 0; }
   .settings-modal { max-height: calc(100vh - 86px - 32px); padding: 56px 20px 22px; }
   .settings-modal h2 { font-size: 22px; line-height: 1.3; }
   .settings-modal-description { margin-bottom: 16px; font-size: 16px; }
@@ -218,5 +326,163 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-button, .settings-modal-backdrop, .settings-field input {
     transition: none;
+  }
+}
+
+.settings-select {
+  min-width: 16rem;
+  padding: 0.65rem 0.9rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1px solid #c4c9d4;
+  border-radius: 0.75rem;
+}
+
+.settings-select:focus-visible {
+  outline: 3px solid #173ba3;
+  outline-offset: 2px;
+}
+
+.settings-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .settings-select {
+    min-width: 0;
+    width: 100%;
+  }
+}
+
+.settings-permission-list .settings-permission-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.75rem;
+  width: 100%;
+}
+
+.settings-permission-list .settings-permission-row .settings-select {
+  height: 2.75rem;
+}
+
+
+.settings-permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: 100%;
+  max-width: 499px; /* match the width of the Name/Phone/Email boxes */
+}
+
+.settings-permission-list .settings-permission-row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 62px;
+  padding: 0 1rem;
+  background: #fff;
+  border: 1px solid #b8bcc4;
+  border-radius: 12px;
+}
+
+.settings-permission-list .settings-select {
+  min-width: 0;
+  width: 55%;
+  height: 40px;
+}
+
+/* Notification preferences box on the Settings page */
+.settings-notifications {
+  --notifications-width: 499px;
+  margin-top: 24px;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.settings-notifications .settings-permission-list {
+  width: 100%;
+  max-width: var(--notifications-width);
+}
+
+/* Blue text for "Email notifications" and "Reminder email frequency" */
+.settings-notifications .settings-permission-label > span:first-child {
+  color: var(--app-blue, #173ba3);
+}
+
+/* Save Preferences matches the width of the toggle row */
+.settings-notifications .settings-notifications-save {
+  width: 100%;
+  max-width: var(--notifications-width);
+  margin-bottom: 0;
+}
+
+@media (max-width: 680px) {
+  .settings-content {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .settings-panel,
+  .settings-card,
+  .settings-profile-column,
+  .settings-account-actions-column,
+  .settings-permissions-row,
+  .settings-permission-list,
+  .settings-notifications {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .settings-content .settings-button {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .settings-permission-list .settings-permission-row {
+    position: relative;
+    gap: 8px;
+    padding: 10px 12px;
+    min-height: 62px;
+  }
+
+  .settings-permission-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .settings-permission-label > span:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-permission-info {
+    position: static;
+  }
+
+  .settings-permission-tooltip {
+    top: calc(100% + 8px);
+    left: 8px;
+    right: 8px;
+    width: auto;
+  }
+
+  .settings-permission-list .settings-select {
+    min-width: 0;
+    max-width: 55%;
+    box-sizing: border-box;
+    padding: 8px;
   }
 }
