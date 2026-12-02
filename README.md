@@ -180,6 +180,8 @@ $method = $_SERVER['REQUEST_METHOD'];
 | `landing.php` | GET | Data for the landing page |
 | `update_permissions.php` | POST (JSON) | A caregiver sets what their patient may edit: `can_edit_medications`, `can_edit_appointments`, `can_view_medication_history` |
 
+Appointment notes are saved through `POST api/appointments.php?action=notes` with `aid` and `notes` form fields. Appointment GET responses include each appointment's notes.
+
 ### Config files (never commit these)
 
 `api/db_config.php` and `api/mail_config.php` are listed in `.gitignore` because they hold passwords. Each developer and each server keeps its own copy. Make them from these templates, and only ever put real values in your local copy or on the server:

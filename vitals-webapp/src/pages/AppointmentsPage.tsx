@@ -51,13 +51,14 @@ const EditNotesModal = ({
 
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !isSaving) onClose();
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  }, [onClose, isSaving]);
 
   const saveNotes = async () => {
+    if (isSaving) return;
     setNotesError("");
     setIsSaving(true);
     try {
@@ -76,7 +77,7 @@ const EditNotesModal = ({
   return (
     <div
       className="appointments-modal-backdrop"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      onMouseDown={(event) => event.target === event.currentTarget && !isSaving && onClose()}
     >
       <section
         className="appointments-modal"
@@ -89,6 +90,7 @@ const EditNotesModal = ({
           type="button"
           aria-label="Close dialog"
           onClick={onClose}
+          disabled={isSaving}
         >
           <svg
             viewBox="0 0 24 24"
@@ -109,6 +111,7 @@ const EditNotesModal = ({
               rows={5}
               placeholder="Add notes for this appointment"
               value={notes}
+              disabled={isSaving}
               onChange={(event) => {
                 const value = event.target.value;
                 if (value.length > 1000) {
