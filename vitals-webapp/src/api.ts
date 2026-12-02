@@ -775,6 +775,7 @@ export interface AppointmentRecord {
   appointment_date: string;
   location: string | null;
   address: string | null;
+  notes?: string | null;
 }
 
 // What the New Appointment popup sends (every box is text, the server checks it)
@@ -802,6 +803,25 @@ export async function getAllAppointments(): Promise<AllAppointmentsResponse> {
     appointments: data.appointments ?? [],
     past_appointments: data.past_appointments ?? [],
   };
+}
+
+export async function saveAppointmentNotes(
+  aid: number,
+  notes: string,
+): Promise<void> {
+  const data = await settingsRequest<{ success?: boolean }>(
+    "appointment_notes.php",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+      },
+      body: new URLSearchParams({ aid: String(aid), notes }).toString(),
+    },
+  );
+  if (data.success !== true) {
+    throw new Error("The server did not confirm that the notes were saved.");
+  }
 }
 
 // GET appointments.php?from=YYYY-MM-DD&to=YYYY-MM-DD (#132): every appointment on those days,

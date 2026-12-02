@@ -186,7 +186,6 @@
   color: #b8c4d6;
 }
 
-/* Appointment notes are deferred.
 .appointments-note-button {
   min-height: 34px;
   padding: 0 16px;
@@ -209,7 +208,6 @@
   outline: 3px solid #aec9f2;
   outline-offset: 2px;
 }
-*/
 
 /* Edit (pencil) and Remove side by side (#90) */
 .appointments-card-actions {
@@ -725,12 +723,10 @@
   .appointments-card-when {
     flex: none;
   }
-  /*
   .appointments-note-button {
     align-self: flex-start;
     padding-inline: 10px;
   }
-  */
   .appointments-card-when strong {
     font-size: clamp(12px, 3.8vw, 16px);
     line-height: 1.3;
