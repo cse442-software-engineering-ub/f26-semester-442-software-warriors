@@ -58,28 +58,7 @@ const EditNotesModal = ({
   }, [onClose, isSaving]);
 
   const saveNotes = async () => {
-    if (isLoading || isSaving || loadError || !canEdit) return;
-    setSaveError("");
-    setIsSaving(true);
-    try {
-      await saveAppointmentNotes(aid, notes);
-      onSaved();
-    } catch (error: unknown) {
-      if (isUnauthorized(error)) {
-        navigate("/login", { replace: true });
-        return;
-      }
-      setSaveError(
-        typeof error === "object" && error !== null && "error" in error && typeof error.error === "string"
-          ? error.error
-          : "Couldn't save the appointment note. Please try again.",
-      );
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const saveNotes = async () => {
+    if (isSaving) return;
     setNotesError("");
     setIsSaving(true);
     try {
@@ -126,18 +105,13 @@ const EditNotesModal = ({
         </button>
         <h2 id="appointments-notes-modal-title">Notes</h2>
         <div className="appointments-modal-form">
-          {isLoading && <p role="status">Loading note...</p>}
-          {loadError && (
-            <p className="appointments-modal-error" role="alert">{loadError}</p>
-          )}
           <label className="appointments-modal-field">
             <span>NOTES</span>
             <textarea
               rows={5}
               placeholder="Add notes for this appointment"
               value={notes}
-              disabled={isLoading || isSaving || Boolean(loadError)}
-              readOnly={!canEdit}
+              disabled={isSaving}
               onChange={(event) => {
                 const value = event.target.value;
                 if (value.length > 1000) {
@@ -161,10 +135,6 @@ const EditNotesModal = ({
               </p>
             )}
           </label>
-          {saveError && (
-            <p className="appointments-modal-error" role="alert">{saveError}</p>
-          )}
-          {!canEdit && <p>You do not have permission to edit appointments.</p>}
           <div className="appointments-modal-actions">
             <button
               className="appointments-modal-submit"

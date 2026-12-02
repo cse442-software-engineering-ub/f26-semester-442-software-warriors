@@ -15,8 +15,8 @@ function fail(int $status, array $body): void {
     exit;
 }
 
-// The columns sent back to the browser (never uid or notes)
-const APPOINTMENT_COLUMNS = 'aid, doctors_name, appointment_date, location, address';
+// The columns sent back to the browser (never uid)
+const APPOINTMENT_COLUMNS = 'aid, doctors_name, appointment_date, location, address, notes';
 
 // Checks the 7 popup fields. Used by POST (add) and PUT (edit), so both follow the same rules.
 // Returns [values ready to save, errors]. errors is empty when everything is valid.
@@ -295,6 +295,32 @@ try {
 
     // ---------- POST: add an appointment ----------
     if ($method === 'POST') {
+        if (($_GET['action'] ?? '') === 'notes') {
+            $aidInput = $_POST['aid'] ?? null;
+            $notes = $_POST['notes'] ?? null;
+            if (!is_string($aidInput) || !ctype_digit($aidInput) || (int)$aidInput < 1) {
+                fail(400, ['success' => false, 'error' => 'A valid appointment id is required.']);
+            }
+            if (!is_string($notes)) {
+                fail(400, ['success' => false, 'error' => 'Notes are required.']);
+            }
+            if (mb_strlen($notes) > 1000) {
+                fail(400, ['success' => false, 'error' => 'Notes cannot exceed 1,000 characters.']);
+            }
+
+            $aid = (int)$aidInput;
+            $stmt = $pdo->prepare('SELECT 1 FROM appointments WHERE aid = ? AND uid = ?');
+            $stmt->execute([$aid, $uid]);
+            if (!$stmt->fetchColumn()) {
+                fail(404, ['success' => false, 'error' => 'Appointment not found.']);
+            }
+
+            $stmt = $pdo->prepare('UPDATE appointments SET notes = ? WHERE aid = ? AND uid = ?');
+            $stmt->execute([$notes, $aid, $uid]);
+            echo json_encode(['success' => true]);
+            exit;
+        }
+
         [$values, $errors] = checkAppointment($_POST, $pdo);
         if ($errors) {
             fail(400, ['errors' => $errors]);

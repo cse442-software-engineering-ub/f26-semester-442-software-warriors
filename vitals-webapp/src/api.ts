@@ -810,7 +810,7 @@ export async function saveAppointmentNotes(
   notes: string,
 ): Promise<void> {
   const data = await settingsRequest<{ success?: boolean }>(
-    "appointment_notes.php",
+    "appointments.php?action=notes",
     {
       method: "POST",
       headers: {
